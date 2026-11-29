@@ -2,7 +2,7 @@
 
 > **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
 
-**时间**：2026-11-18 08:51 Asia/Shanghai（集群在 11-18 凌晨再次被抹后按 11-17 路径恢复。官方 `probe-egress` 于 08:39:39 通过；015 风格 I-001 至 I-016 于 08:41:42 通过，总结果 `016 IT PASSED`。Hang 于 08:48 在控制台开启 Serve 后，Funnel 已指向 Ingress-nginx NodePort 30080。11-17 首次部署的探测与专项结果见文末历史记录。）
+**时间**：2026-11-18 08:51 Asia/Shanghai（集群在 11-18 凌晨再次被抹后按 11-17 路径恢复。官方 `probe-egress` 于 08:39:39 通过；015 风格 I-001 至 I-016 于 08:41:42 通过，总结果 `016 IT PASSED`。Hang 于 08:48 在控制台开启 Serve 后，当时 Funnel 曾指向 Ingress-nginx NodePort 30080（该方案已废除，不是现行入口）。11-17 首次部署的探测与专项结果见文末历史记录。）
 
 本轮 ATDD（T-001 至 T-008）此前已全部通过（`bd520d6`，2026-11-17 18:37 Asia/Shanghai）。按规格在云电脑上补 Ingress-nginx（不使用 hostNetwork，纳入 gVisor）和只转到 `jasagent-gateway:18721` 的入口，写入 `JASAGENT_GATEWAY_FORWARDED_TRUSTED`（只信任 Ingress 这一跳，当前为 `10.42.0.18/32`，不是 `0.0.0.0/0` 或 `::/0`），并保持官方 `scripts/k8s/probe-egress.sh` 与 015–018 的 egress、gVisor 检查范围。018 的每 Pod sidecar 与 LD_PRELOAD 出站约定仍然有效。验收环境是部署角色的云电脑，不再依赖 Hang 的 Mac。
 

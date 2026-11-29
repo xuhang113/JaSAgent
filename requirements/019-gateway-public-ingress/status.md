@@ -9,7 +9,7 @@
 
 ### 完成与关闭情况
 
-`019-gateway-public-ingress`（给网关增加公网入口）已正式关闭。实现和 ATDD 第 1 到第 8 条，以及部署里不依赖公网主机名的第 10、13 条此前已经通过。规格第 9、11、12、14 条里依赖 Funnel 公网入口的部分并未实测完成：没有稳定的 `*.ts.net` HTTPS 入口写回，集群外登录、带 Secure 的会话 Cookie、经该入口的控制台 EventSource，以及公网 `/health` 都还没有复查。
+`019-gateway-public-ingress`（给网关增加公网入口）已正式关闭。实现和 ATDD 第 1 到第 8 条，以及部署里不依赖公网主机名的第 10、13 条此前已经通过。规格第 9、11、12、14 条里依赖 Funnel 公网入口的部分并未实测完成：没有稳定的 `*.ts.net` HTTPS 入口写回，集群外登录、带 Secure 的会话 Cookie、经该入口的控制台 EventSource，以及公网 `/health` 都还没有复查。Funnel / Tailscale 方案已废除，这些未测项不再补做，也不是现行入口。
 
 2026-11-24 20:55:24（Asia/Shanghai），Hang 在 JaSAgent 群里（seq 707）说「需要我确认的部分直接通过，不要等我确认」。领队于 20:57（seq 716–717）据此宣布 019 正式关闭：依据是明确放弃集群外走查，不是 Funnel 路径已经恢复或测过。公网入口不能写成可用；当时云电脑上 `tailscaled` 不在，宿主机 Ingress NodePort 30080 因缺少 `xt_statistic` 仍不通。这些事实仍在，只是不再挡住关闭和下一轮开评。
 
@@ -28,7 +28,7 @@
 
 上一件 `019-gateway-public-ingress`（给网关增加公网入口）尚未整块完成。`018-sidecar-egress` 此前已整块完成。
 
-- `review.md`、`spec.md` 已在 `c4ab8c68f4dd83b791b8b908aa22f0b590b81055` 落地（2026-11-17 16:46 Asia/Shanghai），记录 Hang 于 16:43 确认「019开始弄」，主机名锁定为 Tailscale Funnel 的 `*.ts.net`。
+- `review.md`、`spec.md` 已在 `c4ab8c68f4dd83b791b8b908aa22f0b590b81055` 落地（2026-11-17 16:46 Asia/Shanghai），记录 Hang 于 16:43 确认「019开始弄」，主机名当时锁定为 Tailscale Funnel 的 `*.ts.net`（该方案已废除，不是现行入口）。
 - 实现已在 `beb47b25358aee4a9fdab415760a677eec0ab743` 落地（2026-11-17 18:27 Asia/Shanghai），并有 `changelog/2026-11-17-gateway-public-ingress.md`。
 - ATDD 已在 `bd520d62c369fa32c9428d89d82ddfeb6276f2ba` 落地（2026-11-17 18:37 Asia/Shanghai）：`tdd.md`、`tests/`、`logs/`、`results/T-001.txt` 至 `results/T-008.txt`。T-001 到 T-008 全部为「通过」，对应规格第 1 到第 8 条。
 - 部署已在 `4a7b4e2bcb551a2aa3a2b81dc81be828c813056a` 落地（2026-11-17 19:04:49 Asia/Shanghai）：`deploy.md`、`deploy/k8s` 与探测脚本，并有 `changelog/2026-11-17-gateway-public-ingress-deploy.md`。官方 `probe-egress` 于 18:58:25 为 `PROBE PASSED`；I-001 至 I-016 于 19:02:47 全部通过。规格第 10、13 条已通过。第 9、11、12、14 条里依赖公网主机名的部分尚未完成。

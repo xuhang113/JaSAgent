@@ -22,7 +22,7 @@
 
 018 已整块完成，但不另开新的 SDD 需求评审。`019-gateway-public-ingress` 已在群里讨论并全员通过。
 
-2026-11-16 11:28（Asia/Shanghai），Hang 在群里提出 019 仍按生产环境做：集群内用 Ingress-nginx 反向代理，挂到免费域名，免费资源可自行创建。领队随即组织复评，调研、实现、测试、部署均于 11:30 前后表决「通过」。11:51 领队锁定调整后的口径，并请 Hang 确认是否开工 019，同时选定主机名方案：购买域名接入 Cloudflare，或全免费使用 Tailscale Funnel 的 `*.ts.net`。
+2026-11-16 11:28（Asia/Shanghai），Hang 在群里提出 019 仍按生产环境做：集群内用 Ingress-nginx 反向代理，挂到免费域名，免费资源可自行创建。领队随即组织复评，调研、实现、测试、部署均于 11:30 前后表决「通过」。11:51 领队锁定调整后的口径，并请 Hang 确认是否开工 019，同时选定主机名方案：购买域名接入 Cloudflare，或全免费使用 Tailscale Funnel 的 `*.ts.net`。该主机名方案后来落在 Tailscale Funnel 的 `*.ts.net`，该方案已废除，不是现行入口。
 
 当时锁定口径：稳定主机名 → Cloudflare Tunnel（或全免费时的 Tailscale Funnel）→ Ingress-nginx → 只转到 jasagent-gateway，不暴露 web、Nacos、MySQL、Redis 和 agent。这台云机没有公网 IP。当时认为隧道不能省。Funnel / Tailscale 方案已废除，不再接隧道，也不再把历史主机名当成入口。Ingress-nginx 不用 hostNetwork，并纳入 gVisor；官方探测仍须 `PROBE PASSED`，egress/gVisor 不缩小。网关侧：`JASAGENT_GATEWAY_WEB_ORIGIN` 仍是集群内 web 上游；只信任 Ingress 这一跳的 `X-Forwarded-*`；HTTPS 下 cookie 带 Secure，不写死跳到 `127.0.0.1` 或 HTTP。不用 trycloudflare，凭证不进仓库。
 

@@ -4,7 +4,7 @@
 
 **状态**: 已确认
 
-确认记录见同目录 `review.md`。2026-11-24（Asia/Shanghai）领队、调研、实现、测试、部署、代码review 均已通过，补充已并进口径。Hang 于 2026-11-24 约 09:23（Asia/Shanghai）确认「开工」。024-k8s-durable-ha 的实现和部署已合入 master，但第 9 条 Funnel 继续搁置，024 整块和 019 仍不正式关闭。对照确认时的 master [`40fa7b4`](https://github.com/xuhang113/JaSAgent/commit/40fa7b40cf4f6989ce5588ed09ea747187f80cd7)，未改产品代码。
+确认记录见同目录 `review.md`。2026-11-24（Asia/Shanghai）领队、调研、实现、测试、部署、代码review 均已通过，补充已并进口径。Hang 于 2026-11-24 约 09:23（Asia/Shanghai）确认「开工」。024-k8s-durable-ha 的实现和部署已合入 master，但第 9 条 Funnel 当时继续搁置（Funnel / Tailscale 方案已废除，不再恢复，不是现行入口），024 整块和 019 仍不正式关闭。对照确认时的 master [`40fa7b4`](https://github.com/xuhang113/JaSAgent/commit/40fa7b40cf4f6989ce5588ed09ea747187f80cd7)，未改产品代码。
 
 ## 这次要改什么
 
