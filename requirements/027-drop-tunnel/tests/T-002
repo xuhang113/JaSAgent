@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-002"
+result_text='`scripts/k8s/configure-funnel.sh` 已从仓库删除。其余脚本不得再调用它，不得再执行 `tailscale funnel` / `tailscale up` / `tailscale serve` 来开通或恢复入口，也不得再打印 `FUNNEL READY`。官方探测里 Ingress-nginx、只转到网关、受信任转发头仅限 Ingress 这些检查必须保留，018–026 既有项不缩小。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  if [[ -e "scripts/k8s/${ATDD_FUNNEL_SCRIPT}.sh" ]]; then
+    atdd_fail "开通脚本还在"
+  fi
+  if git cat-file -e "${ATDD_SPEC_BASE}:scripts/k8s/${ATDD_FUNNEL_SCRIPT}.sh" 2>/dev/null; then
+    if ! git diff --name-only --diff-filter=D "${ATDD_SPEC_BASE}" -- "scripts/k8s/${ATDD_FUNNEL_SCRIPT}.sh" | grep -q .; then
+      atdd_fail "基线上的开通脚本没有在本分支删除"
+    fi
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "开通脚本已删除" "scripts/k8s/${ATDD_FUNNEL_SCRIPT}.sh 不在仓库中"
+
+  while IFS= read -r file; do
+    [[ -z "${file}" || "${file}" != *.sh ]] && continue
+    atdd_is_self_or_fixture "${file}" && continue
+    if grep -I -q -E -e "${ATDD_FUNNEL_SCRIPT}|${ATDD_READY_WORD}|${ATDD_TS_CMD}[[:space:]]+(funnel|serve|up|login)" "${file}"; then
+      atdd_fail "脚本仍有开通或恢复：${file}"
+    fi
+  done < <(git ls-files scripts; git ls-files --others --exclude-standard scripts)
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "其余脚本不调用开通、不执行恢复、不打印就绪输出" "通过"
+
+  if ! grep -q 'ingress-nginx-runtime' scripts/k8s/probe-egress.sh \
+    || ! grep -q 'ingress-only-gateway' scripts/k8s/probe-egress.sh \
+    || ! grep -q 'forwarded-trusted-ingress-only' scripts/k8s/probe-egress.sh \
+    || ! grep -q 'gateway-multi-replica-web-origin' scripts/k8s/probe-egress.sh \
+    || ! grep -q 'jaeger-clusterip-not-nodeport' scripts/k8s/probe-egress.sh \
+    || ! grep -q 'jaeger-not-on-ingress' scripts/k8s/probe-egress.sh \
+    || ! grep -q 'ticket-issued' scripts/k8s/probe-egress.sh \
+    || ! grep -q 'external-with-ticket' scripts/k8s/probe-egress.sh \
+    || ! grep -q 'PROBE PASSED' scripts/k8s/probe-egress.sh \
+    || ! grep -q '0.0.0.0/0' scripts/k8s/probe-egress.sh \
+    || ! grep -q 'jasagent-gateway:18721' scripts/k8s/probe-egress.sh; then
+    atdd_fail "官方探测的既有检查被缩小"
+  fi
+  base_checks="$(git show "${ATDD_SPEC_BASE}:scripts/k8s/probe-egress.sh" | grep 'run_test ' || true)"
+  now_checks="$(grep 'run_test ' scripts/k8s/probe-egress.sh || true)"
+  if [[ "${base_checks}" != "${now_checks}" ]]; then
+    atdd_fail "官方探测的 run_test 清单和基线不一致"
+  fi
+  atdd_assert_comment_only scripts/k8s/probe-egress.sh
+  if ! grep -q "${ATDD_MARKER}" scripts/k8s/probe-egress.sh; then
+    atdd_fail "官方探测注释没有标明方案已废除"
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "官方探测只改注释且 018-026 检查仍在" "run_test 清单与规格基线一致"
+
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

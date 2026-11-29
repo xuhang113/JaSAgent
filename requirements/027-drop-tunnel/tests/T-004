@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-004"
+result_text='已完成需求目录和 changelog 里的历史事实可保留，但须在现行可读文档（`review.md`、`spec.md`、`deploy.md`、`tdd.md`、`status.md`、changelog 等）标明该方案已废除，不能再读成现行操作手册，也不能再给出可复制的开通步骤。已通过的 `results/T-00N.txt` 等当时证据可保持原样。测试夹具里仅作为字符串出现的词不是开通步骤，不得借此改测试行为。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  doc_miss=0
+  while IFS= read -r file; do
+    [[ -z "${file}" || ! -f "${file}" ]] && continue
+    atdd_is_sdd "${file}" && continue
+    atdd_is_self_or_fixture "${file}" && continue
+    case "${file}" in
+      requirements/*/review.md|requirements/*/spec.md|requirements/*/deploy.md|requirements/*/tdd.md|requirements/*/status.md|changelog/*.md) ;;
+      *) continue ;;
+    esac
+    [[ "${file}" == "changelog/_template.md" ]] && continue
+    if grep -I -q -E -e 'Funnel|Tailscale|ts\.net' "${file}"; then
+      if ! grep -q "${ATDD_MARKER}" "${file}"; then
+        printf '缺少废除标记 %s\n' "${file}" >&2
+        doc_miss=$((doc_miss + 1))
+      fi
+    fi
+    if grep -I -q -E -e '必须再接 Tailscale|若要恢复 Funnel|不代表公网不可用|请用集群外浏览器|curl -fsS --resolve' "${file}"; then
+      atdd_fail "文档仍像现行开通手册：${file}"
+    fi
+    if grep -I -q -E -e "${ATDD_FUNNEL_SCRIPT}|${ATDD_READY_WORD}|${ATDD_TS_CMD}[[:space:]]+(funnel|serve|up|login)" "${file}"; then
+      # 标明已废除的历史叙述可以提到当时命令，但不能再作为可复制步骤留下未标记的开通行。
+      while IFS= read -r cmd_line; do
+        if [[ "${cmd_line}" != *已废除* && "${cmd_line}" != *不是现行* && "${cmd_line}" != *不再* && "${cmd_line}" != *不要* && "${cmd_line}" != *不得* && "${cmd_line}" != *不能* ]]; then
+          atdd_fail "文档仍给出可复制的开通步骤：${file}"
+        fi
+      done < <(grep -I -n -E -e "${ATDD_FUNNEL_SCRIPT}|${ATDD_READY_WORD}|${ATDD_TS_CMD}[[:space:]]+(funnel|serve|up|login)" "${file}" || true)
+    fi
+    if grep -I -q -F -e "${ATDD_OLD_HOST}" "${file}"; then
+      while IFS= read -r host_line; do
+        if [[ "${host_line}" != *已废除* && "${host_line}" != *不是现行* ]]; then
+          atdd_fail "历史主机名没有标明已废除：${file}"
+        fi
+      done < <(grep -I -F -e "${ATDD_OLD_HOST}" "${file}" || true)
+    fi
+  done < <(atdd_repo_files)
+  if [[ "${doc_miss}" -ne 0 ]]; then
+    atdd_fail "有现行文档提到该方案但没有标明已废除，共 ${doc_miss} 个文件"
+  fi
+  # 夹具字符串必须仍在，不能为了避词改测试行为。
+  if ! grep -R -q -F -e 'funnel-secret-value-019-atdd' requirements/019-gateway-public-ingress scripts/test-019-gateway-public-ingress.sh jasagent-gateway/src/test 2>/dev/null; then
+    atdd_fail "019 测试夹具里的字符串被改掉了"
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "已完成需求文档和 changelog 标明已废除" "提到该方案的现行文档均有废除标记；019 夹具字符串仍在"
+
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

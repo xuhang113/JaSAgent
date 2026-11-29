@@ -1,0 +1,1 @@
+T-003	通过	现行操作文档、一键说明和清单/脚本注释不得把 Funnel、历史 `*.ts.net`（含 `https://jasagent-cloud.tail01f87a.ts.net`）、宿主机 NodePort 或任何新主机名写成可用公网入口，也不得再留下可照着做的开通命令。`deploy/k8s` 清单注释留给部署阶段，本条只记录命中，不改清单。	1917	logs/T-003.log

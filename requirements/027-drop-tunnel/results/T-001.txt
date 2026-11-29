@@ -1,0 +1,1 @@
+T-001	通过	实现提交前已全库检索 Funnel、Tailscale、`ts.net`、`configure-funnel`、`FUNNEL READY`、`tailscale funnel`、`tailscale up`、`tailscale serve`。本轮范围内不再有可执行开通或恢复路径，不能只改措辞却留下能跑的脚本。检索范围包括脚本、文档和产品注释，不以规格背景中的起点清单为限。	4826	logs/T-001.log
