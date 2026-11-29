@@ -1,7 +1,7 @@
 # Ingress-nginx 公网入口控制器。
 # 不使用 hostNetwork，并纳入 gVisor。不安装 admission webhook，避免这台云电脑上的额外失败点。
-# Service 为 NodePort（30080/30443），供本机 Tailscale Funnel 转发；不把 web、Nacos、MySQL、Redis、agent 挂到这条入口。
-# 关闭整包缓冲，拉长读超时，便于控制台 EventSource 穿过。Funnel 终止 TLS 后以 HTTP 打到 NodePort，控制器给上游补上 X-Forwarded-Proto: https。
+# Service 类型为 NodePort（30080/30443）。这只是本节点上的端口，不是可用公网入口。不把 web、Nacos、MySQL、Redis、agent 挂到这条入口。
+# 关闭整包缓冲，拉长读超时，便于控制台 EventSource 穿过。控制器按 019 约定给上游补上 X-Forwarded-Proto: https。
 # 容器监听 8080/8443，避免这台机器上 runsc hostinet 去抢宿主机 80/443。
 ---
 apiVersion: v1
