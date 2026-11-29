@@ -4,11 +4,11 @@
 
 **状态**: 已确认
 
-确认记录见同目录 `review.md`。2026-11-24（Asia/Shanghai）领队、调研、实现、测试、部署、代码review 均已通过，补充已并进口径。Hang 于 2026-11-24 约 09:23（Asia/Shanghai）确认「开工」。024-k8s-durable-ha 的实现和部署已合入 master，但第 9 条 Funnel 当时继续搁置（Funnel / Tailscale 方案已废除，不再恢复，不是现行入口），024 整块和 019 仍不正式关闭。对照确认时的 master [`40fa7b4`](https://github.com/xuhang113/JaSAgent/commit/40fa7b40cf4f6989ce5588ed09ea747187f80cd7)，未改产品代码。
+确认记录见同目录 `review.md`。2026-11-24（Asia/Shanghai）领队、调研、实现、测试、部署、代码review 均已通过，补充已并进口径。Hang 于 2026-11-24 约 09:23（Asia/Shanghai）确认「开工」。024-k8s-durable-ha 的实现和部署已合入 master，但第 9 条 Funnel 当时继续搁置（Funnel / Tailscale 方案已废除，不再恢复，不是现行入口），确认当时 024 整块和 019 尚未正式关闭（后来已按 Hang 的豁免关闭，不再因 Funnel 未复查而保持未完成）。对照确认时的 master [`40fa7b4`](https://github.com/xuhang113/JaSAgent/commit/40fa7b40cf4f6989ce5588ed09ea747187f80cd7)，未改产品代码。
 
 ## 这次要改什么
 
-024 已经把 MySQL 换成持久卷、并把网关扩到至少 2 个就绪副本，相关实现和部署已在 master。现在的问题是：仓库里已有 `jasagent-otel`，可按 `jasagent.otel.endpoint` 用 OTLP HTTP 导出，但运行时 `LocalRuntime` 用的是内存里的 `SavedTraceTracer`，明确不把事件写到外部采集器，`ExecutionTelemetry` 也没有接到 `jasagent-app`。集群里已有 otel-collector，却只有 metrics 管道接到 Prometheus，没有 Jaeger，也没有 traces 管道。Hang 要求先做链路 MVP：Jaeger 基于内存存储、在 K8s 里部署，地址在网关 admin 账号下能访问到。第 9 条 Funnel 测试先忽略，不挡住本轮。
+024 已经把 MySQL 换成持久卷、并把网关扩到至少 2 个就绪副本，相关实现和部署已在 master。现在的问题是：仓库里已有 `jasagent-otel`，可按 `jasagent.otel.endpoint` 用 OTLP HTTP 导出，但运行时 `LocalRuntime` 用的是内存里的 `SavedTraceTracer`，明确不把事件写到外部采集器，`ExecutionTelemetry` 也没有接到 `jasagent-app`。集群里已有 otel-collector，却只有 metrics 管道接到 Prometheus，没有 Jaeger，也没有 traces 管道。Hang 要求先做链路 MVP：Jaeger 基于内存存储、在 K8s 里部署，地址在网关 admin 账号下能访问到。第 9 条 Funnel 测试先忽略，不挡住本轮。该方案已废除，不是现行入口，不再恢复。
 
 这次改成这几件事。
 
@@ -17,7 +17,7 @@
 3. 在 `deploy/k8s` 里加上内存存储的 Jaeger（只走 ClusterIP，不挂 NodePort），给采集器补上 traces 管道，并给 agent 配上导出端点、给网关配上 Jaeger 上游。官方脚本等待 Jaeger。Ingress 仍只到网关。
 4. 实现先改 app、gateway、web 并开 PR，不动 `deploy/k8s`。ATDD 通过后，再由部署开 PR 上集群。
 
-界面仍只用 `jasagent-web`。不改 `jasagent-trace`、sidecar、Ingress 和 agentpass 约定。不把 Jaeger、web、Nacos、MySQL、Redis、agent 或 agentpass 暴露到公网。验收以部署的云电脑为准。第 9 条 Funnel、以及正式关闭 024 / 019，不在本轮。
+界面仍只用 `jasagent-web`。不改 `jasagent-trace`、sidecar、Ingress 和 agentpass 约定。不把 Jaeger、web、Nacos、MySQL、Redis、agent 或 agentpass 暴露到公网。验收以部署的云电脑为准。第 9 条 Funnel 不在本轮。该方案已废除，不是现行入口，不再恢复。确认当时 024 / 019 尚未正式关闭，后来已按 Hang 的豁免关闭。
 
 ## 模块
 
@@ -59,7 +59,7 @@
 
 ## 中间件
 
-本轮新增的是集群内、内存存储、ClusterIP 的 Jaeger，以及采集器上的 traces 管道。不把 Jaeger 做成 NodePort 或公网入口。不引进新的消息队列。不把 Nacos 改成集群，也不给 Redis 做持久化。云电脑继续使用 k3s，业务容器（除现有约定的 MySQL、Redis 外）使用 gVisor。本轮不恢复或验收 Funnel。
+本轮新增的是集群内、内存存储、ClusterIP 的 Jaeger，以及采集器上的 traces 管道。不把 Jaeger 做成 NodePort 或公网入口。不引进新的消息队列。不把 Nacos 改成集群，也不给 Redis 做持久化。云电脑继续使用 k3s，业务容器（除现有约定的 MySQL、Redis 外）使用 gVisor。本轮不恢复或验收 Funnel。该方案已废除，不是现行入口。
 
 ## 开发规范
 
@@ -88,4 +88,4 @@
 
 ## 还没定
 
-没有还没定的口径。Jaeger 镜像版本、采集器 traces 导出协议的具体端口，以及 agent、网关环境变量的具体名字，由实现和部署在「内存存储、ClusterIP、OTLP HTTP 导出、query base-path 为 `/admin/jaeger`、Ingress 仍只到网关」的约束内决定。第 9 条 Funnel、正式关闭 024 整块和 019、按租户隔离 Jaeger 里的链路，以及每会话关注点和技能自动摘要、日程推送、多媒体、外部插件、CodeReview，不在本轮。
+没有还没定的口径。Jaeger 镜像版本、采集器 traces 导出协议的具体端口，以及 agent、网关环境变量的具体名字，由实现和部署在「内存存储、ClusterIP、OTLP HTTP 导出、query base-path 为 `/admin/jaeger`、Ingress 仍只到网关」的约束内决定。第 9 条 Funnel 不在本轮。该方案已废除，不是现行入口，不再恢复。确认当时不在本轮正式关闭 024 整块和 019；后来已按 Hang 的豁免关闭。按租户隔离 Jaeger 里的链路，以及每会话关注点和技能自动摘要、日程推送、多媒体、外部插件、CodeReview，不在本轮。

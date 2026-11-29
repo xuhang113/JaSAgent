@@ -16,7 +16,7 @@ Hang 于 2026-11-18 约 09:08（Asia/Shanghai）在群里指出：公网控制�
 2. 网关必须拒绝（不得只靠前端隐藏）非 admin 访问集群接口，以及访问他人会话。仅 admin 能看集群监控。
 3. 用户侧做成 IM 会话壳，用户可以新建会话。已有的 `/api/sessions` 仍由 `jasagent-controller` 提供、经网关粘滞转发；本轮把壳和隔离做实，不改执行模型，不做关注事项/skill 自动总结。
 4. 用户账号和会话必须落到已有 MySQL 或持久卷。当前网关 Deployment 把 `user.home` 指到 `/var/lib/jasagent`，并挂 `emptyDir`，重启会丢失账号。聊天会话账本 `SessionLedger` 已经写入 MySQL 表 `agent_session`；缺口主要在账号和登录会话仍走 `jasagent-auth` 的文件目录。
-5. 公网仍只走现有 Funnel → Ingress-nginx → `jasagent-gateway`。不暴露 web、Nacos、监控或其它非网关组件。019 的主机名和 Cookie 约定继续有效。
+5. 当时公网曾走 Funnel → Ingress-nginx → `jasagent-gateway`。该方案已废除，不是现行入口，不再恢复。Ingress 仍只转到网关。不暴露 web、Nacos、监控或其它非网关组件。019 的 Cookie 约定继续有效。历史主机名不是现行入口。
 
 对照当前 `master`：`GatewayLocalController` 明确「不提供自助注册」，第一个用户仍由本机命令创建，口令是用户目录里的 PBKDF2。`GET /api/cluster` 只要求已登录，没有 admin 校验，并按配置项 `jasagent.gateway.tenant-id`（默认 `local`）返回集群清单。`jasagent-web` 的 `/cluster` 路由只检查 `/api/me` 是否登录，没有角色判断。`SessionLedger` 会在 agent 侧拒绝他人会话，但网关转发前尚未强制同一条边界。
 
@@ -26,11 +26,11 @@ Hang 于 2026-11-18 约 09:08（Asia/Shanghai）在群里指出：公网控制�
 
 ## 表态
 
-- 领队：通过。第一轮锁定为 020：改 `jasagent-gateway` 和 `jasagent-web`，做注册、一人一租户、网关强制隔离、仅 admin 看集群、IM 会话壳；用户和会话落到 MySQL 或持久卷；公网仍只走现有 Funnel → Ingress → 网关。总计划后面一轮一块，范围不砍。从 020 起改为实现开 PR → 代码审查 → 测试 → 部署开 PR。确认前不写 SDD、不改代码、不部署。
+- 领队：通过。第一轮锁定为 020：改 `jasagent-gateway` 和 `jasagent-web`，做注册、一人一租户、网关强制隔离、仅 admin 看集群、IM 会话壳；用户和会话落到 MySQL 或持久卷；当时公网曾走 Funnel → Ingress → 网关（该方案已废除，不是现行入口）。总计划后面一轮一块，范围不砍。从 020 起改为实现开 PR → 代码审查 → 测试 → 部署开 PR。确认前不写 SDD、不改代码、不部署。
 - 调研：通过。同意上述第一轮口径和总计划顺序。规格须写清：一人一租户、加入已有租户不在本轮；网关必须拒绝非 admin 的集群接口和他人会话；账号不得只写在 emptyDir；若会话数据在 app/运行时模块，须在模块表点名。
 - 实现：通过。同意一人一租户（admin 为特权角色）。实现按确认后的 spec 改被点名的模块。确认前不改代码。
 - 测试：通过。验收必须能独立判定：可注册、两用户互不可见会话、网关拒绝非 admin 的集群接口、可新建会话、未登录进不了控制台、重启后账号仍在。确认前不写 tdd、不改代码。
-- 部署：通过。公网入口维持 Funnel → Ingress → 只到网关。账号和会话必须进已有 MySQL 或持久卷，不能只靠网关 Pod 的 emptyDir。ATDD 全部通过后再改 `deploy/k8s`，并走 PR。确认前不部署。
+- 部署：通过。当时公网入口曾维持 Funnel → Ingress → 只到网关。该方案已废除，不是现行入口，不再维持。Ingress 仍只转到网关。账号和会话必须进已有 MySQL 或持久卷，不能只靠网关 Pod 的 emptyDir。ATDD 全部通过后再改 `deploy/k8s`，并走 PR。确认前不部署。
 - Hang：于 2026-11-18 约 09:08 提出 C 端多租户整体重构和 8 项能力，并要求排出完整计划且由 reviewbot 参与代码审查。于约 10:29（Asia/Shanghai）确认「开工」，作为对总功能计划、020 开工和从 020 起「实现开 PR → 代码审查 → 测试 → 部署开 PR」的一并确认。
 
 ## 确认后的口径

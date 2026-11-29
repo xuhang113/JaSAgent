@@ -78,9 +78,9 @@ bash scripts/k8s/probe-egress.sh
 
 通过。13:28:47（Asia/Shanghai）使用本机运行器 `/tmp/jasagent-024-deploy/run-it-001-016.sh`（仓库里没有这份脚本；沿用 015 口径，并将 I-001 按本轮锁定口径改为至少 2 个就绪副本）。I-001 至 I-016 全部为 `PASS`，摘要为 `016 IT PASSED`。其中：I-001 为 `replicas=2 ready=2 running=2`，容器只有 `gateway`；I-003 为集群内 web 上游；I-004 JDBC 指向集群内 MySQL 且地址不含 `password=`；I-005 全新库起初没有 `jasagent_gateway_affinity`，按 `MysqlAffinityStore.SCHEMA` 建表后复查通过；I-007 `/health` 为 200 且正文含 `"status":"up"`、不含 `"storage"`；I-009 未登录访问 `/admin/` 返回 302 到 `/admin/login`；I-010 / I-011 未登录返回 401，`errorCode` 为 `AUTH`；I-014 / I-015 的 web 与网关 `/proc/version` 均为 gVisor；I-016 本机 `127.0.0.1:18721` 上 `/health` 和 `/admin/login` 均为 200。
 
-### 第 9 条：Funnel 与集群外登录
+### 第 9 条：当时的 Funnel 与集群外登录（已废除，不是现行入口）
 
-未复查。2026-11-21 更新后 `/var/lib/tailscale` 不在了，本轮当时没有另跑登录或拉起命令（该方案已废除，不再执行）。集群外或手机登录、控制台 EventSource，以及 019 尚未正式关闭的 `/admin/cluster` 和未登录拦截，不能只在集群内代替。该方案已废除，不再恢复，也不再办理登录。
+当时未复查。2026-11-21 更新后 `/var/lib/tailscale` 不在了，本轮当时没有另跑登录或拉起命令（该方案已废除，不再执行）。当时还写集群外或手机登录、控制台 EventSource，以及 019 的 `/admin/cluster` 和未登录拦截，不能只在集群内代替。Funnel / Tailscale 方案已废除，不再恢复，不再办理登录，也不再要求集群外走查。不是现行入口。
 
 ### 第 10 条：无 systemd 时官方 prepare-cluster.sh 能拉起集群
 
@@ -92,4 +92,4 @@ bash scripts/k8s/probe-egress.sh
 
 ### 第 12 条：本文件
 
-已写环境地址、实际执行的命令，以及第 7、8、10 条和 I-001 至 I-016 的实测结果。第 9 条（Funnel 与集群外登录）仍未复查，024 整块不能算完成。
+已写环境地址、实际执行的命令，以及第 7、8、10 条和 I-001 至 I-016 的实测结果。第 9 条（Funnel 与集群外登录）当时未复查，后来由 Hang 的豁免正式关闭。Funnel / Tailscale 方案已废除，不再恢复、不再复查这条公网入口，也不是现行入口。不要再把 024 读成因未复查而不算完成。

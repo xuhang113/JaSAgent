@@ -17,7 +17,7 @@
 - 滚动结果（2026-11-18 恢复后）：`jasagent-nacos`、`jasagent-metrics-adapter`、`jasagent-gateway`、`jasagent-web`、`jasagent-agentpass`、`jasagent-rag`、`jasagent-grafana`、`jasagent-otel-collector`、`jasagent-prometheus` 均为 1/1 Ready；`jasagent-agent` 两个副本均为 2/2 Ready（容器 `agent` + `sidecar`），并由 HPA 管理。上述工作负载均为 `runtimeClassName=gvisor`。`jasagent-mysql`、`jasagent-redis` 按约定不是 gVisor。`ingress-nginx-controller` 为 1/1 Ready（Pod `ingress-nginx-controller-788bbd94df-jrxz6`），`runtimeClassName=gvisor`，`hostNetwork` 未开启。独立的共享 sidecar Deployment / Service 不存在。
 - 网关仍是单副本。`JASAGENT_GATEWAY_WEB_ORIGIN` 仍为 `http://jasagent-web.jasagent.svc.cluster.local:18722`，没有改成公网主机名。
 - `JASAGENT_GATEWAY_FORWARDED_TRUSTED` 由 ConfigMap `jasagent-gateway-forwarded` 写入，当前值为 Ingress-nginx 控制器 Pod IP `10.42.0.18/32`。
-- Tailscale：官方二进制 1.104.7，`tailscaled` 已在运行（`--operator=box --hostname=jasagent-cloud --accept-dns=false`），`BackendState=Running`，已用 Hang 的账号登录。本记录不写出登录邮箱或凭证。
+- Tailscale：当时官方二进制 1.104.7，`tailscaled` 曾在运行（`--operator=box --hostname=jasagent-cloud --accept-dns=false`），`BackendState=Running`，已用 Hang 的账号登录。该方案已废除，不是现行入口，不再据此登录或开通。本记录不写出登录邮箱或凭证。
 
 ## 环境地址
 
@@ -119,7 +119,7 @@ Funnel / Tailscale 方案已废除。仓库里不再保留开通脚本，也不�
 | I-015-gateway-gvisor | 通过 | 网关 Pod 运行在 gVisor |
 | I-016-host-port-forward | 通过 | 本机 `127.0.0.1:18721` 上 `/health` 和 `/admin/login` 均为 200 |
 
-### 经 Ingress NodePort 的入口检查（Funnel 开启前）
+### 经 Ingress NodePort 的入口检查（当时 Funnel 开启前；该方案已废除，不是现行入口）
 
 测试时间：2026-11-18 08:42 Asia/Shanghai。请求打到本机 `http://127.0.0.1:30080`，`Host: jasagent-cloud.tail01f87a.ts.net（已废除，不是现行入口）`，由 Ingress 补 `X-Forwarded-Proto: https`。这是 Funnel 终止 TLS 后的同一条路径，但还不是公网 `https://jasagent-cloud.tail01f87a.ts.net（已废除，不是现行入口）`。
 
@@ -133,7 +133,7 @@ Funnel / Tailscale 方案已废除。仓库里不再保留开通脚本，也不�
 - 当时本机访问 `https://jasagent-cloud.tail01f87a.ts.net（已废除，不是现行入口）/health` 与 `/admin/login` 均因 TLS unexpected EOF 失败；访问 `https://100.69.17.4:443` 连接被拒绝。当时的状态查询（命令已移除） 均为 “No serve config”。该结论只适用于 08:42 当时，已被下文公网 Funnel 检查取代。
 
 
-### 经公网 Funnel 的入口检查
+### 当时经公网 Funnel 的入口检查（已废除，不是现行入口）
 
 测试时间：2026-11-18 08:50 Asia/Shanghai。Hang 开启 Serve 后，本机当时执行过转发命令（命令已从文档移除），状态为 Funnel on，代理为 `http://127.0.0.1:30080`。第一次运行当时的开通脚本时用错过端口（命令已从文档移除），曾把代理改成 `http://127.0.0.1:443`，已当场纠正，并改了脚本。Funnel / Tailscale 方案已废除，不再执行这些步骤。证书由 Let's Encrypt 签发，主题为 `jasagent-cloud.tail01f87a.ts.net（已废除，不是现行入口）`，有效期 2026-11-17 23:50:04 UTC 至 2027-02-15 23:50:03 UTC。
 

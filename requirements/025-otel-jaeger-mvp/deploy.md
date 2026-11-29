@@ -6,7 +6,7 @@
 
 ATDD 第 1 到第 8 条已在 [PR #17](https://github.com/xuhang113/JaSAgent/pull/17) 通过，头提交是 [`475bc7b`](https://github.com/xuhang113/JaSAgent/commit/475bc7b21e9e8420f4d40c6f0b4607f0c45364b0)，产品实现提交是 [`ba44725`](https://github.com/xuhang113/JaSAgent/commit/ba44725c05c61f6dcf6b7a8d0452595ed2fdc7c6)，结果在 `requirements/025-otel-jaeger-mvp/results/`。该 PR 已于 19:01:19（Asia/Shanghai）用 merge commit [`7b97aac`](https://github.com/xuhang113/JaSAgent/commit/7b97aac94803813a59f12df33dd5d506ebcfa981) 合入 master，没有 squash，也没有直接推 master。本分支从这次合并之后的 master 另开，只含 `deploy/k8s`、官方脚本和本记录，不改 [PR #17](https://github.com/xuhang113/JaSAgent/pull/17) 里的产品代码，也没有直接推 master。
 
-第 9 条 Funnel、以及正式关闭 024 整块和 019，不在本轮。验 Jaeger 界面时，以导出后的根 span `jasagent.execution` 为准，不用内存里的执行详情 traceId 去对。
+第 9 条 Funnel 不在本轮。该方案已废除，不是现行入口，不再恢复。确认当时不在本轮正式关闭 024 整块和 019；后来已按 Hang 的豁免关闭。验 Jaeger 界面时，以导出后的根 span `jasagent.execution` 为准，不用内存里的执行详情 traceId 去对。
 
 ## 环境
 
@@ -90,4 +90,4 @@ bash scripts/k8s/probe-egress.sh
 
 清单和官方脚本已在 [PR #18](https://github.com/xuhang113/JaSAgent/pull/18) 提交，本记录的环境地址和集成测试结果回写到同一 PR，没有直接推 master。验收环境是部署的云电脑，没有改 Hang 的 Mac。
 
-Funnel 仍按领队口径搁置。024 整块和 019 仍不正式关闭。本 PR 等审查、本记录和测试通过后再合并，部署侧现在不合并。
+当时 Funnel 按领队口径搁置。该方案已废除，不再恢复、不再复查，不是现行入口。024 与 019 后来已按 Hang 的豁免正式关闭，不再因这条入口保持未完成。本 PR 等审查、本记录和测试通过后再合并，部署侧现在不合并。

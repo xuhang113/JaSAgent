@@ -122,7 +122,7 @@ bash scripts/k8s/probe-egress.sh
 
 通过。15:56:14（Asia/Shanghai）使用本机既有运行器 `/tmp/jasagent-019-deploy/run-it-001-016.sh`（仓库里没有这份脚本）。I-001 至 I-016 全部为 `PASS`，摘要为 `016 IT PASSED`。其中库 `jasagent` 里能看到 `jasagent_account`、`jasagent_login_session`、`jasagent_gateway_affinity` 和 `agent_session`；网关与 web 的 `/proc/version` 均为 gVisor。I-007 及之后依赖本机 `127.0.0.1:18721` 的端口转发，已按文档中的 `kubectl port-forward` 打开后再跑。
 
-### 经公网 Funnel 的注册、登录和隔离
+### 当时经公网 Funnel 的注册、登录和隔离（已废除，不是现行入口）
 
 通过。15:52 至 15:54（Asia/Shanghai）经 `https://jasagent-cloud.tail01f87a.ts.net（已废除，不是现行入口）` 实测：
 

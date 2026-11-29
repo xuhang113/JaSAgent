@@ -30,7 +30,7 @@
 | jasagent-persist | `SessionLedger` 已把聊天会话写入 MySQL 表 `agent_session`（按 `tenant_id, session_id`，含 `user_id` 所有者），并在账本层拒绝他人会话；工作区在 `agent_workspace` | 聊天会话继续落在已有 MySQL，不得改回仅内存或 emptyDir。若归属字段或校验与一人一租户不一致，对齐隔离。网关可用同一套归属数据在转发前做拒绝，不另搞一份会分叉的会话账本 |
 | jasagent-controller | agent 上的控制台接口：`/api/sessions` 的列表、新建、详情、改名、删除、消息、时间线等；身份来自网关头 | 仅在与一人一租户或会话隔离不一致时改。不改执行模型，不在本轮加关注事项或 skill 自动总结 |
 | jasagent-app | 进程内接线，控制台和持久化从这里组装 | 仅在为账号/会话新存储接线所必需时改。不改 ReAct 或调度线程模型 |
-| deploy/k8s | 网关 `JAVA_TOOL_OPTIONS=-Duser.home=/var/lib/jasagent`，volume `home` 为 `emptyDir`；公网路径已按 019 落到 Funnel → Ingress → 网关 | 实现和测试阶段不动。ATDD 全部通过后，由部署开 PR：账号和登录会话不再只依赖 emptyDir；继续使用已有 MySQL；公网入口不变，不暴露 web、Nacos、监控；官方探测仍须 `PROBE PASSED` |
+| deploy/k8s | 网关 `JAVA_TOOL_OPTIONS=-Duser.home=/var/lib/jasagent`，volume `home` 为 `emptyDir`；当时公网路径按 019 落到 Funnel → Ingress → 网关（该方案已废除，不是现行入口） | 实现和测试阶段不动。ATDD 全部通过后，由部署开 PR：账号和登录会话不再只依赖 emptyDir；继续使用已有 MySQL；Ingress 仍只转到网关，公网入口仍不能写成可用，不暴露 web、Nacos、监控；官方探测仍须 `PROBE PASSED` |
 
 ## 改动地方
 
@@ -50,7 +50,7 @@
 
 **jasagent-web**
 
-提供注册界面（独立页或登录页上的注册入口）。登录后的用户界面做成 IM 会话壳：展示当前用户的会话列表，可以新建会话并进入会话查看消息。继续用同源相对路径访问接口和 EventSource，不把 Funnel 主机名写进前端配置。
+提供注册界面（独立页或登录页上的注册入口）。登录后的用户界面做成 IM 会话壳：展示当前用户的会话列表，可以新建会话并进入会话查看消息。继续用同源相对路径访问接口和 EventSource，不把公网主机名或历史 `*.ts.net` 写进前端配置。Funnel / Tailscale 方案已废除，不是现行入口。
 
 非 admin 不展示集群入口。未登录只能进入登录或注册，进不了控制台。本轮不做语音、图片、推送或插件界面。
 
@@ -74,7 +74,7 @@
 
 ## 中间件
 
-不引进新的消息队列或其它业务中间件。Nacos、MySQL、Redis、Ingress-nginx、Tailscale Funnel 的访问方式和 017–019 的约定不变。网关仍单副本。云电脑继续使用 k3s，业务容器（除现有约定的 MySQL、Redis 外）使用 gVisor。
+不引进新的消息队列或其它业务中间件。Nacos、MySQL、Redis、Ingress-nginx 的访问方式和 017–019 的约定不变。Tailscale Funnel 方案已废除，不再作为入口，访问方式不再沿用。网关仍单副本。云电脑继续使用 k3s，业务容器（除现有约定的 MySQL、Redis 外）使用 gVisor。
 
 ## 开发规范和提交方式
 

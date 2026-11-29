@@ -4,7 +4,7 @@
 
 **来源**: 同目录 `spec.md` 的测试要求
 
-第 1 到第 6 条在存在网关代码时于 ATDD 阶段验收。第 7 到第 12 条（持久卷迁移、官方探测改为至少 2 个就绪副本、公网 Funnel 与 019 剩余项、无 systemd 的集群准备脚本、部署 PR 和 `deploy.md`）在部署阶段由部署验收，本文件不列入。
+第 1 到第 6 条在存在网关代码时于 ATDD 阶段验收。第 7 到第 12 条仍在部署阶段由部署验收，本文件不列入。其中 Funnel / Tailscale、历史 `*.ts.net` 和公网登录已废除，不再作为可用入口或开通步骤验收。仍留持久卷迁移、官方探测改为至少 2 个就绪副本、Ingress 仍只到网关、无 systemd 的集群准备脚本、部署 PR 和 `deploy.md`。
 
 本目录用例不调用 `scripts/test-024-gateway-ha-liveness.sh`：该脚本把对比范围写死为 `jasagent-gateway/`、本轮脚本和变更记录，ATDD 文件会被判成超范围。网关模块测试由 `tests/gateway-tests.sh` 独立复跑，不改产品代码，也不改官方合同脚本。
 

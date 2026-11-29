@@ -69,7 +69,7 @@ kubectl -n jasagent port-forward --address 127.0.0.1 svc/jasagent-gateway 18721:
 
 通过。20:17:25（Asia/Shanghai）使用本机既有运行器 `/tmp/jasagent-019-deploy/run-it-001-016.sh`（仓库里没有这份脚本）。I-001 至 I-016 全部为 `PASS`，摘要为 `016 IT PASSED`。网关仍是单副本；库 `jasagent` 里仍能看到 `jasagent_account`、`jasagent_login_session`、`jasagent_gateway_affinity` 和 `agent_session`；JDBC 地址不含 `password=`；网关与 web 的 `/proc/version` 均为 gVisor。滚动 sidecar 后，运维账号经网关登录仍然成功。
 
-### 公网 Funnel
+### 当时的公网 Funnel 记录（已废除，不是现行入口）
 
 `GET https://jasagent-cloud.tail01f87a.ts.net（已废除，不是现行入口）/health` 在 20:18:20（Asia/Shanghai）返回 200，正文为 `{"status":"up"}`。Ingress 后端仍只有 `jasagent-gateway:18721`。
 

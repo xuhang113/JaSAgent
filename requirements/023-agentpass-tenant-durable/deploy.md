@@ -73,7 +73,7 @@ kubectl -n jasagent port-forward --address 127.0.0.1 svc/jasagent-gateway 18721:
 
 通过。19:15:49（Asia/Shanghai）使用本机运行器 `/tmp/jasagent-023-deploy/run-it-001-016.sh`（仓库里没有这份脚本；沿用 015 口径）。I-001 至 I-016 全部为 `PASS`，摘要为 `016 IT PASSED`。网关仍是单副本；库 `jasagent` 里能看到 `jasagent_account`、`jasagent_login_session`、`jasagent_gateway_affinity` 和 `agent_session`；JDBC 地址不含 `password=`；网关与 web 的 `/proc/version` 均为 gVisor。全新 MySQL 里起初没有 `jasagent_gateway_affinity`，按 019 同样办法用源码里的 `MysqlAffinityStore.SCHEMA` 建表后，I-005 通过。
 
-### 公网 Funnel
+### 当时的公网 Funnel 记录（已废除，不是现行入口）
 
 未复查。早晨更新后 `/var/lib/tailscale` 不在了，本轮当时没有另跑登录或拉起命令（该方案已废除，不再执行）。该方案已废除，不再恢复，也不再办理登录。Ingress 后端仍只有 `jasagent-gateway:18721`，agentpass 没有暴露到公网。
 
@@ -81,7 +81,7 @@ kubectl -n jasagent port-forward --address 127.0.0.1 svc/jasagent-gateway 18721:
 
 | 验收 | 结果 | 说明 |
 | --- | --- | --- |
-| 10. 官方探测整体为 `PROBE PASSED`；现有 egress、sidecar 线程、运行时异步与 gVisor 检查范围没有被缩小。018 / 021 / 022 在云电脑上已通过的集成检查仍然成立。网关仍是单副本。agentpass 没有暴露到公网。015 / 016 / 017 / 018 / 020 / 021 / 022 在云电脑上已通过的集成检查仍然成立 | 通过（公网 Funnel 未复查） | 官方探测于 19:13:44 为 `PROBE PASSED`，没有改探测脚本，也没有跳过 `ticket-issued` 或 `external-with-ticket`。I-001 至 I-016 于 19:15:49 全部通过。网关仍是单副本。agentpass 仍是 ClusterIP，Ingress 只转到网关。公网 `/health` 因 Funnel 状态文件不在，本轮未复查 |
+| 10. 官方探测整体为 `PROBE PASSED`；现有 egress、sidecar 线程、运行时异步与 gVisor 检查范围没有被缩小。018 / 021 / 022 在云电脑上已通过的集成检查仍然成立。网关仍是单副本。agentpass 没有暴露到公网。015 / 016 / 017 / 018 / 020 / 021 / 022 在云电脑上已通过的集成检查仍然成立 | 通过（公网 Funnel 当时未复查；该方案已废除，不再复查，不是现行入口） | 官方探测于 19:13:44 为 `PROBE PASSED`，没有改探测脚本，也没有跳过 `ticket-issued` 或 `external-with-ticket`。I-001 至 I-016 于 19:15:49 全部通过。网关仍是单副本。agentpass 仍是 ClusterIP，Ingress 只转到网关。公网 `/health` 因 Funnel 状态文件不在，本轮当时未复查。该方案已废除，不再复查，不是现行入口 |
 | 11. 若本轮需要把签名密钥挂进 Secret，或调整 agentpass 的 Service、环境变量，已由部署开 PR 调整，而不是直接推 master。生产缺少该密钥必须失败。密钥不在 Git、日志或说明里 | 通过 | 本文件所在 PR 增加了 Secret `jasagent-agentpass` / `signing-key`、agentpass 的 `JASAGENT_AGENTPASS_SIGNING_KEY` 与 `JASAGENT_JDBC_*`，以及 `up-stack.sh` 从仓库外文件写入该 Secret。文件缺失时脚本失败。密钥原文不在 Git、日志或本文件。没有直接推 master |
 | 12. 本文件写有环境地址、命令和集成测试结果。验收环境是部署的云电脑，不再依赖 Hang 的 Mac | 通过 | 见上文。本文件由部署开 Pull Request 提交 |
 
