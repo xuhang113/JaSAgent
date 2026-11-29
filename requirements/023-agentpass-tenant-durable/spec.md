@@ -1,5 +1,7 @@
 # 需求 023 通行证多租户持久化
 
+> **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
+
 **状态**: 已确认
 
 确认记录见同目录 `review.md`。2026-11-20（Asia/Shanghai）领队、调研、实现、测试、部署、代码review 均已通过，补充已并进口径。Hang 于 2026-11-20 约 08:21（Asia/Shanghai）确认「通行证需要持久化权限判断 开始做吧」。022-runtime-full-async 已整块完成。对照确认时的产品 master [`19d1629`](https://github.com/xuhang113/JaSAgent/commit/19d16294100a223776b7377d1431423e4d0007eb)；领队随后写入的 022 `status.md` 在 [`9fa78a4`](https://github.com/xuhang113/JaSAgent/commit/9fa78a4469d6d3c6943e310f705349c759741062)，未改产品代码。
@@ -70,7 +72,7 @@
 
 **jasagent-gateway**
 
-只在审批或待批查询的现有路由接不上时改接线。公网入口仍是 Funnel → Ingress → `jasagent-gateway`，不得把 agentpass 端口暴露到公网，也不得改变 019 / 020 已锁定的 Cookie 与租户隔离约定。网关仍按单副本。
+只在审批或待批查询的现有路由接不上时改接线。当时写成的路径（已废除，不是现行入口）曾是 Funnel → Ingress → `jasagent-gateway`，不得把 agentpass 端口暴露到公网，也不得改变 019 / 020 已锁定的 Cookie 与租户隔离约定。网关仍按单副本。
 
 **jasagent-sidecar**
 

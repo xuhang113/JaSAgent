@@ -1,0 +1,1 @@
+T-004	通过	已完成需求目录和 changelog 里的历史事实可保留，但须在现行可读文档（`review.md`、`spec.md`、`deploy.md`、`tdd.md`、`status.md`、changelog 等）标明该方案已废除，不能再读成现行操作手册，也不能再给出可复制的开通步骤。已通过的 `results/T-00N.txt` 等当时证据可保持原样。测试夹具里仅作为字符串出现的词不是开通步骤，不得借此改测试行为。	649	logs/T-004.log

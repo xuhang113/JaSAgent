@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-005"
+result_text='不改 `jasagent-sidecar`、运行时、`jasagent-agentpass`、`jasagent-web` 的产品行为。`jasagent-gateway` 最多去掉仍把受信任转发头写成 Funnel 的注释，019 的受信任转发头、Secure Cookie、相对跳转约定保持不变。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  if ! git diff --quiet "${ATDD_SPEC_BASE}" -- deploy/k8s; then
+    atdd_fail "本 PR 改了 deploy/k8s"
+  fi
+  if ! git diff --quiet "${ATDD_SPEC_BASE}" -- requirements/027-drop-tunnel/spec.md requirements/027-drop-tunnel/review.md; then
+    atdd_fail "确认过的 027 规格或评审被改写"
+  fi
+  if ! git diff --quiet "${ATDD_SPEC_BASE}" -- \
+    jasagent-sidecar jasagent-web jasagent-agentpass jasagent-agentpass-server \
+    jasagent-app jasagent-otel jasagent-trace jasagent-persist jasagent-auth jasagent-controller; then
+    atdd_fail "sidecar、运行时、agentpass、web 或其它产品模块有差异"
+  fi
+  if ! git diff --quiet "${ATDD_SPEC_BASE}" -- \
+    jasagent-gateway/src/test \
+    scripts/test-019-gateway-public-ingress.sh \
+    scripts/test-020-c-end-tenant-im.sh \
+    requirements/019-gateway-public-ingress/tests \
+    requirements/025-otel-jaeger-mvp/tests; then
+    atdd_fail "既有测试被改动"
+  fi
+  for file in \
+    jasagent-gateway/src/main/java/dev/jasagent/gateway/config/GatewayConfiguration.java \
+    jasagent-gateway/src/main/java/dev/jasagent/gateway/ingress/TrustedForwardedHeaderFilter.java \
+    jasagent-gateway/src/main/java/dev/jasagent/gateway/ingress/TrustedProxyList.java \
+    jasagent-gateway/src/main/resources/application.properties
+  do
+    atdd_assert_comment_only "${file}"
+    if grep -q 'Ingress/Funnel' "${file}" || grep -q '背后的 Funnel' "${file}"; then
+      atdd_fail "网关注释仍把受信任转发头写成隧道：${file}"
+    fi
+  done
+  props="jasagent-gateway/src/main/resources/application.properties"
+  grep -q '^jasagent.gateway.forwarded.trusted=${JASAGENT_GATEWAY_FORWARDED_TRUSTED:}$' "${props}"
+  grep -q '^server.forward-headers-strategy=none$' "${props}"
+  grep -q '^server.tomcat.use-relative-redirects=true$' "${props}"
+  grep -q '^jasagent.gateway.web-origin=http://127.0.0.1:18722$' "${props}"
+  if grep -q 'sendRedirect(' jasagent-gateway/src/main/java/dev/jasagent/gateway/auth/GatewaySessionFilter.java; then
+    atdd_fail "相对跳转被改成绝对地址"
+  fi
+  if ! grep -q '\.secure(request.isSecure())' jasagent-gateway/src/main/java/dev/jasagent/gateway/auth/GatewayLocalController.java; then
+    atdd_fail "Secure Cookie 合同不在"
+  fi
+  if ! grep -q 'SameSite=Lax' jasagent-gateway/src/main/java/dev/jasagent/gateway/auth/GatewayLocalController.java; then
+    atdd_fail "Cookie 的 SameSite 合同不在"
+  fi
+  if ! grep -q '不能覆盖全部地址' jasagent-gateway/src/main/java/dev/jasagent/gateway/ingress/TrustedProxyList.java; then
+    atdd_fail "受信任转发头仍可能写成全网"
+  fi
+  nineteen="scripts/test-019-gateway-public-ingress.sh"
+  grep -q 'TrustedProxyListTest,PublicIngressFilterTest,PublicIngressContractTest,DefaultForwardedTrustTest,PublicIngressServerTest' "${nineteen}"
+  grep -q 'server.tomcat.use-relative-redirects=true' "${nineteen}"
+  grep -q 'jasagent.gateway.forwarded.trusted' "${nineteen}"
+  grep -q 'trustedHttpsSetsSecureOnIssueAndClear' jasagent-gateway/src/test/java/dev/jasagent/gateway/ingress/PublicIngressFilterTest.java
+  grep -q 'plainHttpKeepsRelativeRedirectsAndOmitsSecure' jasagent-gateway/src/test/java/dev/jasagent/gateway/ingress/PublicIngressServerTest.java
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "产品行为不变，网关只改注释，019 约定仍在" "sidecar/运行时/agentpass/web 无差异；Cookie、转发头、相对跳转合同仍由既有测试覆盖"
+
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

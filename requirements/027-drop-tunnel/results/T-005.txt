@@ -1,0 +1,1 @@
+T-005	通过	不改 `jasagent-sidecar`、运行时、`jasagent-agentpass`、`jasagent-web` 的产品行为。`jasagent-gateway` 最多去掉仍把受信任转发头写成 Funnel 的注释，019 的受信任转发头、Secure Cookie、相对跳转约定保持不变。	92	logs/T-005.log

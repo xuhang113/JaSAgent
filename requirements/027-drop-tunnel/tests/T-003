@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-003"
+result_text='现行操作文档、一键说明和清单/脚本注释不得把 Funnel、历史 `*.ts.net`（含 `https://jasagent-cloud.tail01f87a.ts.net`）、宿主机 NodePort 或任何新主机名写成可用公网入口，也不得再留下可照着做的开通命令。`deploy/k8s` 清单注释留给部署阶段，本条只记录命中，不改清单。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  defer=0
+  if [[ -d deploy/k8s ]]; then
+    while IFS= read -r line; do
+      [[ -z "${line}" ]] && continue
+      printf 'DEFER %s\n' "${line}"
+      defer=$((defer + 1))
+    done < <(find deploy/k8s -type f -exec grep -I -n -E -e 'Funnel|Tailscale|ts\.net' {} + || true)
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "部署清单注释留给后续部署 PR" "命中 ${defer} 处，未改 deploy/k8s"
+
+  doc_miss=0
+  while IFS= read -r file; do
+    [[ -z "${file}" || ! -f "${file}" ]] && continue
+    atdd_is_sdd "${file}" && continue
+    atdd_is_self_or_fixture "${file}" && continue
+    case "${file}" in
+      deploy/k8s/*) continue ;;
+      README.md|README*|scripts/*|docs/*|deploy.md|*.md|*.sh|*.yaml|*.yml|*.properties|*.java) ;;
+      *) continue ;;
+    esac
+    case "${file}" in
+      requirements/*/review.md|requirements/*/spec.md|requirements/*/deploy.md|requirements/*/tdd.md|requirements/*/status.md|changelog/*.md)
+        continue
+        ;;
+    esac
+    if grep -I -q -E -e "${ATDD_FUNNEL_SCRIPT}|${ATDD_READY_WORD}|${ATDD_TS_CMD}[[:space:]]+(funnel|serve|up|login)|bash[[:space:]]+scripts/k8s/${ATDD_FUNNEL_SCRIPT}" "${file}"; then
+      atdd_fail "现行说明或脚本注释仍有可照着做的开通命令：${file}"
+    fi
+    if grep -I -q -F -e "${ATDD_OLD_HOST}" "${file}"; then
+      while IFS= read -r host_line; do
+        if [[ "${host_line}" != *已废除* && "${host_line}" != *不是现行* ]]; then
+          atdd_fail "历史主机名没有标明已废除：${file}"
+        fi
+      done < <(grep -I -F -e "${ATDD_OLD_HOST}" "${file}" || true)
+    fi
+    if grep -I -q -E -e '公网入口.*(NodePort|ts\.net)|把宿主机 NodePort 写成|可用公网入口' "${file}"; then
+      if grep -I -q -E -e '写成可用|作为公网入口|公网入口是|公网入口为' "${file}"; then
+        if ! grep -q "${ATDD_MARKER}" "${file}" && ! grep -I -q -E -e '不能写成可用|不是现行|已废除' "${file}"; then
+          atdd_fail "现行说明仍把入口写成可用：${file}"
+        fi
+      fi
+    fi
+    if grep -I -q -E -e 'trycloudflare|cloudflared|Cloudflare Tunnel' "${file}"; then
+      atdd_fail "现行说明写入了替代入口：${file}"
+    fi
+  done < <(atdd_repo_files)
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "现行操作文档和脚本注释不再写成可用入口" "未发现可照着做的开通命令；清单注释延期 ${defer} 处"
+
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

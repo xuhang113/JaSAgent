@@ -1,5 +1,7 @@
 # 部署记录 023-agentpass-tenant-durable
 
+> **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
+
 **时间**：2026-11-20（Asia/Shanghai）。本文件写规格第 10 到第 12 条在部署云电脑上的实测结果。验收环境是这台云电脑，不再依赖 Hang 的 Mac。口令、令牌、票据和签名密钥原文不写入本文件。
 
 ATDD 第 1 到第 9 条已在 [PR #13](https://github.com/xuhang113/JaSAgent/pull/13) 的 `d23afbf97c8649e0738cefd0cacc9e020e7426bb` 通过，产品实现提交是 `ef848d6a7258b9c09f88552010483939148abccf`，结果在 `requirements/023-agentpass-tenant-durable/results/`。本文件是在该提交的镜像上到集群验收后回写的结果。本轮没有直接推 master。本文件所在 PR 只含 `deploy/k8s`、`scripts/up-stack.sh` 和本记录，不含产品代码。
@@ -11,7 +13,7 @@ ATDD 第 1 到第 9 条已在 [PR #13](https://github.com/xuhang113/JaSAgent/pul
 - 网关副本：1。实测 `spec.replicas=1` 且 `readyReplicas=1`
 - `JASAGENT_GATEWAY_WEB_ORIGIN`：`http://jasagent-web.jasagent.svc.cluster.local:18722`
 - `JASAGENT_GATEWAY_FORWARDED_TRUSTED`：`10.42.0.18/32`（Ingress 控制器 Pod IP），不是 `0.0.0.0/0` 或 `::/0`
-- 公网路径原先是 `https://jasagent-cloud.tail01f87a.ts.net` → Tailscale Funnel → Ingress-nginx NodePort `30080` → 只转到 `jasagent-gateway:18721`。2026-11-20 早晨云电脑更新后，`/var/lib/tailscale` 不在了，本轮没有恢复 Funnel，也没有执行 `tailscale up` 或 `tailscale login`
+- 历史公网路径（已废除，不是现行入口）曾是 `https://jasagent-cloud.tail01f87a.ts.net（已废除，不是现行入口）` → Tailscale Funnel → Ingress-nginx NodePort `30080` → 只转到 `jasagent-gateway:18721`。2026-11-20 早晨云电脑更新后，`/var/lib/tailscale` 不在了，本轮没有恢复 Funnel，也当时没有另跑登录或拉起命令（该方案已废除，不再执行）
 - Ingress 后端仍只有 `jasagent-gateway:18721`。agentpass 只有 ClusterIP，没有出现在 Ingress 或 Funnel 上
 - 业务容器除 MySQL、Redis 外仍使用 gVisor。官方 `scripts/k8s/probe-egress.sh` 本轮没有修改，既有 egress、sidecar 线程、运行时异步与 gVisor 检查没有删除或跳过
 - agentpass 生产环境通过 Secret `jasagent-agentpass` 的 `signing-key` 注入 `JASAGENT_AGENTPASS_SIGNING_KEY`，通过 Secret `jasagent-mysql` 的 `jdbc-url`、`username`、`password` 注入 `JASAGENT_JDBC_*`。密钥只放在仓库外文件和集群 Secret，不进 Git、日志或本文件。缺少该密钥时 `up-stack.sh` 会失败，不会静默生成
@@ -20,7 +22,7 @@ ATDD 第 1 到第 9 条已在 [PR #13](https://github.com/xuhang113/JaSAgent/pul
 
 | 服务 | 实测地址 |
 | --- | --- |
-| 公网入口 | 历史主机名仍是 `https://jasagent-cloud.tail01f87a.ts.net`。本轮 Funnel 状态文件不在，公网 `/health` 未复查。集群内入口仍是 Ingress-nginx NodePort `30080` → 只转到 `jasagent-gateway:18721` |
+| 公网入口 | 已废除，不是现行入口。历史主机名曾是 `https://jasagent-cloud.tail01f87a.ts.net（已废除，不是现行入口）`。本轮 Funnel 状态文件不在，公网 `/health` 未复查。集群内入口仍是 Ingress-nginx NodePort `30080` → 只转到 `jasagent-gateway:18721` |
 | 本机 Ingress-nginx | `http://127.0.0.1:30080`（Service `ingress-nginx/ingress-nginx-controller`，NodePort HTTP 30080 / HTTPS 30443，ClusterIP `10.43.31.29`） |
 | 网关（集群内） | `http://jasagent-gateway.jasagent.svc.cluster.local:18721`，ClusterIP `10.43.133.229`。网关 Pod 是 `jasagent-gateway-5fffdfc998-gp7gw`，Pod IP `10.42.0.19` |
 | 控制台上游 jasagent-web（集群内） | `http://jasagent-web.jasagent.svc.cluster.local:18722`，ClusterIP `10.43.191.71`，Pod `jasagent-web-56f98687f8-8mql7`，Pod IP `10.42.0.12` |
@@ -59,7 +61,7 @@ kubectl -n jasagent port-forward --address 127.0.0.1 svc/jasagent-gateway 18721:
 # 然后跑本机 015 风格 I-001 至 I-016 运行器（不在仓库里）
 ```
 
-本轮没有修改 `scripts/k8s/prepare-cluster.sh`、`scripts/k8s/configure-funnel.sh` 或 `scripts/k8s/probe-egress.sh`，也没有跳过 `ticket-issued` 或 `external-with-ticket`。没有执行 `tailscale up` 或 `tailscale login`。
+本轮没有修改 `scripts/k8s/prepare-cluster.sh`、`后来被 027 删除的开通脚本` 或 `scripts/k8s/probe-egress.sh`，也没有跳过 `ticket-issued` 或 `external-with-ticket`。当时没有另跑登录或拉起命令（该方案已废除，不再执行）。
 
 ## 集成测试结果
 
@@ -71,15 +73,15 @@ kubectl -n jasagent port-forward --address 127.0.0.1 svc/jasagent-gateway 18721:
 
 通过。19:15:49（Asia/Shanghai）使用本机运行器 `/tmp/jasagent-023-deploy/run-it-001-016.sh`（仓库里没有这份脚本；沿用 015 口径）。I-001 至 I-016 全部为 `PASS`，摘要为 `016 IT PASSED`。网关仍是单副本；库 `jasagent` 里能看到 `jasagent_account`、`jasagent_login_session`、`jasagent_gateway_affinity` 和 `agent_session`；JDBC 地址不含 `password=`；网关与 web 的 `/proc/version` 均为 gVisor。全新 MySQL 里起初没有 `jasagent_gateway_affinity`，按 019 同样办法用源码里的 `MysqlAffinityStore.SCHEMA` 建表后，I-005 通过。
 
-### 公网 Funnel
+### 当时的公网 Funnel 记录（已废除，不是现行入口）
 
-未复查。早晨更新后 `/var/lib/tailscale` 不在了，本轮没有执行 `tailscale up` 或 `tailscale login`。若要恢复 Funnel，需要 Hang 在私信里重新登录。Ingress 后端仍只有 `jasagent-gateway:18721`，agentpass 没有暴露到公网。
+未复查。早晨更新后 `/var/lib/tailscale` 不在了，本轮当时没有另跑登录或拉起命令（该方案已废除，不再执行）。该方案已废除，不再恢复，也不再办理登录。Ingress 后端仍只有 `jasagent-gateway:18721`，agentpass 没有暴露到公网。
 
 ### 规格第 10 到第 12 条
 
 | 验收 | 结果 | 说明 |
 | --- | --- | --- |
-| 10. 官方探测整体为 `PROBE PASSED`；现有 egress、sidecar 线程、运行时异步与 gVisor 检查范围没有被缩小。018 / 021 / 022 在云电脑上已通过的集成检查仍然成立。网关仍是单副本。agentpass 没有暴露到公网。015 / 016 / 017 / 018 / 020 / 021 / 022 在云电脑上已通过的集成检查仍然成立 | 通过（公网 Funnel 未复查） | 官方探测于 19:13:44 为 `PROBE PASSED`，没有改探测脚本，也没有跳过 `ticket-issued` 或 `external-with-ticket`。I-001 至 I-016 于 19:15:49 全部通过。网关仍是单副本。agentpass 仍是 ClusterIP，Ingress 只转到网关。公网 `/health` 因 Funnel 状态文件不在，本轮未复查 |
+| 10. 官方探测整体为 `PROBE PASSED`；现有 egress、sidecar 线程、运行时异步与 gVisor 检查范围没有被缩小。018 / 021 / 022 在云电脑上已通过的集成检查仍然成立。网关仍是单副本。agentpass 没有暴露到公网。015 / 016 / 017 / 018 / 020 / 021 / 022 在云电脑上已通过的集成检查仍然成立 | 通过（公网 Funnel 当时未复查；该方案已废除，不再复查，不是现行入口） | 官方探测于 19:13:44 为 `PROBE PASSED`，没有改探测脚本，也没有跳过 `ticket-issued` 或 `external-with-ticket`。I-001 至 I-016 于 19:15:49 全部通过。网关仍是单副本。agentpass 仍是 ClusterIP，Ingress 只转到网关。公网 `/health` 因 Funnel 状态文件不在，本轮当时未复查。该方案已废除，不再复查，不是现行入口 |
 | 11. 若本轮需要把签名密钥挂进 Secret，或调整 agentpass 的 Service、环境变量，已由部署开 PR 调整，而不是直接推 master。生产缺少该密钥必须失败。密钥不在 Git、日志或说明里 | 通过 | 本文件所在 PR 增加了 Secret `jasagent-agentpass` / `signing-key`、agentpass 的 `JASAGENT_AGENTPASS_SIGNING_KEY` 与 `JASAGENT_JDBC_*`，以及 `up-stack.sh` 从仓库外文件写入该 Secret。文件缺失时脚本失败。密钥原文不在 Git、日志或本文件。没有直接推 master |
 | 12. 本文件写有环境地址、命令和集成测试结果。验收环境是部署的云电脑，不再依赖 Hang 的 Mac | 通过 | 见上文。本文件由部署开 Pull Request 提交 |
 

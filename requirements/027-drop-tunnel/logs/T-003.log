@@ -1,0 +1,6 @@
+DEFER deploy/k8s/ingress-gateway.yaml:2:# 不写死某个 *.ts.net 主机名，避免 Funnel 主机名变化后还要改清单；任意 Host 都只到网关。
+DEFER deploy/k8s/ingress-gateway.yaml:6:# 本轮不恢复 Funnel，也不把公网入口写成可用。
+DEFER deploy/k8s/ingress-nginx.yaml:3:# Service 为 NodePort（30080/30443），供本机 Tailscale Funnel 转发；不把 web、Nacos、MySQL、Redis、agent 挂到这条入口。
+DEFER deploy/k8s/ingress-nginx.yaml:4:# 关闭整包缓冲，拉长读超时，便于控制台 EventSource 穿过。Funnel 终止 TLS 后以 HTTP 打到 NodePort，控制器给上游补上 X-Forwarded-Proto: https。
+2026-11-29T09:28:35+0800	T-003	部署清单注释留给后续部署 PR	12	命中 4 处，未改 deploy/k8s
+2026-11-29T09:28:37+0800	T-003	现行操作文档和脚本注释不再写成可用入口	1882	未发现可照着做的开通命令；清单注释延期 4 处

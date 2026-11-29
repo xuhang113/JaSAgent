@@ -1,12 +1,14 @@
 # 需求 020 多租户注册与 IM 会话壳
 
+> **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
+
 **状态**: 已确认
 
 确认记录见同目录 `review.md`。2026-11-18（Asia/Shanghai）领队、实现、测试、部署均已通过。Hang 于约 10:29 确认「开工」，一并确认总功能计划、020 开工，以及从 020 起改为「实现开 PR → 代码审查 → 测试 → 部署开 PR」。
 
 ## 这次要改什么
 
-019 已经把公网控制台经 `https://jasagent-cloud.tail01f87a.ts.net`（Funnel → Ingress-nginx → 只到网关）打通。产品要从本机助手改成面向 C 端的多租户 agent 助手。当前缺口是：网关不提供自助注册；账号和登录会话写在 `jasagent-auth` 的文件目录，集群里 `user.home` 挂在网关 Pod 的 emptyDir，重启会丢账号；`GET /api/cluster` 只要求已登录，没有 admin 校验；控制台集群页也只检查是否登录；网关转发前没有强制拒绝他人会话。
+019 当时曾把公网控制台写成历史主机名（已废除，不是现行入口）`https://jasagent-cloud.tail01f87a.ts.net（已废除，不是现行入口）`（Funnel → Ingress-nginx → 只到网关）打通。产品要从本机助手改成面向 C 端的多租户 agent 助手。当前缺口是：网关不提供自助注册；账号和登录会话写在 `jasagent-auth` 的文件目录，集群里 `user.home` 挂在网关 Pod 的 emptyDir，重启会丢账号；`GET /api/cluster` 只要求已登录，没有 admin 校验；控制台集群页也只检查是否登录；网关转发前没有强制拒绝他人会话。
 
 这次改成这几件事。
 
@@ -28,7 +30,7 @@
 | jasagent-persist | `SessionLedger` 已把聊天会话写入 MySQL 表 `agent_session`（按 `tenant_id, session_id`，含 `user_id` 所有者），并在账本层拒绝他人会话；工作区在 `agent_workspace` | 聊天会话继续落在已有 MySQL，不得改回仅内存或 emptyDir。若归属字段或校验与一人一租户不一致，对齐隔离。网关可用同一套归属数据在转发前做拒绝，不另搞一份会分叉的会话账本 |
 | jasagent-controller | agent 上的控制台接口：`/api/sessions` 的列表、新建、详情、改名、删除、消息、时间线等；身份来自网关头 | 仅在与一人一租户或会话隔离不一致时改。不改执行模型，不在本轮加关注事项或 skill 自动总结 |
 | jasagent-app | 进程内接线，控制台和持久化从这里组装 | 仅在为账号/会话新存储接线所必需时改。不改 ReAct 或调度线程模型 |
-| deploy/k8s | 网关 `JAVA_TOOL_OPTIONS=-Duser.home=/var/lib/jasagent`，volume `home` 为 `emptyDir`；公网路径已按 019 落到 Funnel → Ingress → 网关 | 实现和测试阶段不动。ATDD 全部通过后，由部署开 PR：账号和登录会话不再只依赖 emptyDir；继续使用已有 MySQL；公网入口不变，不暴露 web、Nacos、监控；官方探测仍须 `PROBE PASSED` |
+| deploy/k8s | 网关 `JAVA_TOOL_OPTIONS=-Duser.home=/var/lib/jasagent`，volume `home` 为 `emptyDir`；当时公网路径按 019 落到 Funnel → Ingress → 网关（该方案已废除，不是现行入口） | 实现和测试阶段不动。ATDD 全部通过后，由部署开 PR：账号和登录会话不再只依赖 emptyDir；继续使用已有 MySQL；Ingress 仍只转到网关，公网入口仍不能写成可用，不暴露 web、Nacos、监控；官方探测仍须 `PROBE PASSED` |
 
 ## 改动地方
 
@@ -48,7 +50,7 @@
 
 **jasagent-web**
 
-提供注册界面（独立页或登录页上的注册入口）。登录后的用户界面做成 IM 会话壳：展示当前用户的会话列表，可以新建会话并进入会话查看消息。继续用同源相对路径访问接口和 EventSource，不把 Funnel 主机名写进前端配置。
+提供注册界面（独立页或登录页上的注册入口）。登录后的用户界面做成 IM 会话壳：展示当前用户的会话列表，可以新建会话并进入会话查看消息。继续用同源相对路径访问接口和 EventSource，不把公网主机名或历史 `*.ts.net` 写进前端配置。Funnel / Tailscale 方案已废除，不是现行入口。
 
 非 admin 不展示集群入口。未登录只能进入登录或注册，进不了控制台。本轮不做语音、图片、推送或插件界面。
 
@@ -64,7 +66,7 @@
 
 实现和测试提交不得修改这个目录。等本轮 ATDD 全部通过、代码审查已经通过测试交接之后，由部署开 Pull Request，再合并、再上集群。
 
-部署须做到：网关重启或 Pod 重建后，已注册账号仍能登录，已有聊天会话仍在；`emptyDir` 不得再作为账号和会话的唯一存储。公网路径保持 `https://jasagent-cloud.tail01f87a.ts.net` → Funnel → Ingress-nginx → 只到 `jasagent-gateway:18721`，不暴露 `jasagent-web`、Nacos、MySQL、Redis、agent 或监控。官方 `scripts/k8s/probe-egress.sh` 仍须 `PROBE PASSED`，015–018 的 egress、gVisor 范围不缩小。结果写入 `deploy.md`，须有环境地址和集成测试结果。凭证不进 Git。
+部署须做到：网关重启或 Pod 重建后，已注册账号仍能登录，已有聊天会话仍在；`emptyDir` 不得再作为账号和会话的唯一存储。当时写的公网路径（已废除，不是现行入口）曾是 `https://jasagent-cloud.tail01f87a.ts.net（已废除，不是现行入口）` → Funnel → Ingress-nginx → 只到 `jasagent-gateway:18721`，不暴露 `jasagent-web`、Nacos、MySQL、Redis、agent 或监控。官方 `scripts/k8s/probe-egress.sh` 仍须 `PROBE PASSED`，015–018 的 egress、gVisor 范围不缩小。结果写入 `deploy.md`，须有环境地址和集成测试结果。凭证不进 Git。
 
 ## 数据库
 
@@ -72,7 +74,7 @@
 
 ## 中间件
 
-不引进新的消息队列或其它业务中间件。Nacos、MySQL、Redis、Ingress-nginx、Tailscale Funnel 的访问方式和 017–019 的约定不变。网关仍单副本。云电脑继续使用 k3s，业务容器（除现有约定的 MySQL、Redis 外）使用 gVisor。
+不引进新的消息队列或其它业务中间件。Nacos、MySQL、Redis、Ingress-nginx 的访问方式和 017–019 的约定不变。Tailscale Funnel 方案已废除，不再作为入口，访问方式不再沿用。网关仍单副本。云电脑继续使用 k3s，业务容器（除现有约定的 MySQL、Redis 外）使用 gVisor。
 
 ## 开发规范和提交方式
 
@@ -101,7 +103,7 @@
 第 1 到第 13 条在 ATDD 阶段验收。下面几条在部署阶段验收。
 
 14. 在部署的云电脑上删除或重启网关 Pod 后，此前注册的账号仍能登录，已有聊天会话仍在。网关清单不再把 emptyDir 当作账号和会话的唯一存储。
-15. 经 `https://jasagent-cloud.tail01f87a.ts.net`（若部署记录中的主机名有更新，以当时 `deploy.md` 为准）可以注册和登录；普通用户看不到、也调不到集群监控；两名用户的会话仍然隔离。公网入口仍只转到网关，不暴露 web、Nacos、MySQL、Redis、agent 或监控。
+15. 当时曾经历史主机名验收注册和登录（该方案已废除，不是现行入口；部署记录里的主机名也不能当成现行入口）。普通用户看不到、也调不到集群监控；两名用户的会话仍然隔离。入口仍只转到网关，不暴露 web、Nacos、MySQL、Redis、agent 或监控。
 16. 官方 `scripts/k8s/probe-egress.sh` 整体为 `PROBE PASSED`；现有 egress 与 gVisor 检查范围没有被缩小。018 的每 Pod sidecar 与出站约定仍然有效。网关仍是单副本。`requirements/020-c-end-tenant-im/deploy.md` 写有环境地址、命令和集成测试结果。验收环境是部署的云电脑，不再依赖 Hang 的 Mac。
 
 ## 还没定

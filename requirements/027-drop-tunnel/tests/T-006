@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-006"
+result_text='本轮改到的模块有注释，有自动测试，并且有可执行的测试脚本。按 `changelog/_template.md` 写变更记录，模块和验证方式对得上本规格。口令、令牌、凭证和密钥不出现在仓库、说明或日志里。实现开 PR 提交，不动 `deploy/k8s`，不直接推产品代码或清单到 master。已确认的 027 规格和评审未被改写。官方合同脚本可执行，但本目录用例不调用它。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  atdd_assert_comments "${REPO_ROOT}/${ATDD_OFFICIAL_SCRIPT}" 1
+  atdd_assert_comments "${ATDD_HERE}/lib.sh" 1
+  atdd_assert_comments "${ATDD_HERE}/027-drop-tunnel.sh" 0
+  for case in T-001 T-002 T-003 T-004 T-005 T-006; do
+    atdd_assert_comments "${ATDD_HERE}/${case}" 0
+  done
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "本轮脚本函数和常量有注释" "官方合同脚本和 ATDD 夹具、用例均有注释"
+
+  if [[ ! -x "${ATDD_OFFICIAL_SCRIPT}" ]]; then
+    atdd_fail "官方合同脚本不存在或不可执行"
+  fi
+  # 只把单独成行的调用当成执行；夹具里检查变更记录是否写到该命令，不算调用。
+  if grep -R -n -E -e '^[[:space:]]*(bash[[:space:]]+)?(\./)?'"${ATDD_OFFICIAL_SCRIPT}"'([[:space:]]|$)' \
+      requirements/027-drop-tunnel/tests >/dev/null; then
+    atdd_fail "ATDD 用例调用了官方合同脚本"
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "官方合同脚本可执行但未被本目录用例调用" "${ATDD_OFFICIAL_SCRIPT} 可执行"
+
+  mapfile -t files < <(atdd_changed_files | sed '/^$/d' | sort -u)
+  if [[ "${#files[@]}" -eq 0 ]]; then
+    atdd_fail "相对规格基线没有差异"
+  fi
+  for file in "${files[@]}"; do
+    case "${file}" in
+      deploy/k8s/*)
+        atdd_fail "不允许改动 ${file}"
+        ;;
+      requirements/027-drop-tunnel/spec.md|requirements/027-drop-tunnel/review.md)
+        atdd_fail "不允许改写已确认的 027 规格"
+        ;;
+      jasagent-gateway/src/main/java/dev/jasagent/gateway/config/GatewayConfiguration.java|jasagent-gateway/src/main/java/dev/jasagent/gateway/ingress/TrustedForwardedHeaderFilter.java|jasagent-gateway/src/main/java/dev/jasagent/gateway/ingress/TrustedProxyList.java|jasagent-gateway/src/main/resources/application.properties|scripts/k8s/${ATDD_FUNNEL_SCRIPT}.sh|scripts/k8s/probe-egress.sh|scripts/test-027-drop-tunnel.sh|changelog/2026-11-29-drop-tunnel.md)
+        ;;
+      changelog/*.md)
+        ;;
+      requirements/*/review.md|requirements/*/spec.md|requirements/*/deploy.md|requirements/*/tdd.md|requirements/*/status.md)
+        ;;
+      requirements/027-drop-tunnel/tests/*|requirements/027-drop-tunnel/results/*|requirements/027-drop-tunnel/logs/*)
+        ;;
+      *)
+        atdd_fail "路径不在本轮允许范围内：${file}"
+        ;;
+    esac
+  done
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "差异范围只在开通清理、注释、现行文档、变更记录和本目录 ATDD" "共 ${#files[@]} 个已改或未跟踪文件"
+
+  note="${ATDD_CHANGELOG}"
+  if [[ ! -f "${note}" ]]; then
+    atdd_fail "缺少变更记录"
+  fi
+  grep -q '2026-11-29（Asia/Shanghai）' "${note}"
+  grep -q '做了什么' "${note}"
+  grep -q '涉及模块' "${note}"
+  grep -q '怎么验证' "${note}"
+  grep -q 'bash scripts/test-027-drop-tunnel.sh' "${note}"
+  grep -q '第 1 到第 6 条' "${note}"
+  grep -q '第 7 到第 10 条' "${note}"
+  grep -q 'scripts/k8s' "${note}"
+  grep -q 'TrustedProxyList' "${note}"
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "变更记录对得上规格模板" "${note} 含日期、模块和验证方式"
+
+  key_mark="BEGIN ""PRIVATE KEY"
+  akia_mark="AK""IA"
+  tskey_mark="ts""key-"
+  secret_word="pass""word="
+  if git diff "${ATDD_SPEC_BASE}" -- "${note}" "${ATDD_OFFICIAL_SCRIPT}" requirements/027-drop-tunnel | grep -E -q "${tskey_mark}|${key_mark}|${akia_mark}[0-9A-Z]{16}|${secret_word}"; then
+    atdd_fail "差异里出现了密钥材料"
+  fi
+  if grep -E -q "${tskey_mark}|${key_mark}|${akia_mark}[0-9A-Z]{16}|${secret_word}" "${note}" "${ATDD_OFFICIAL_SCRIPT}"; then
+    atdd_fail "变更记录或官方测试脚本里出现了密钥材料"
+  fi
+  if grep -q 'trycloudflare' "${note}" || grep -q 'cloudflared' "${note}"; then
+    atdd_fail "变更记录写入了替代入口"
+  fi
+  printf '%s' "$(cat "${ATDD_REQ}/logs"/T-00*.log 2>/dev/null || true)" | atdd_assert_clean "ATDD 日志"
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "仓库、说明和日志没有密文，也没有替代入口" "通过"
+
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

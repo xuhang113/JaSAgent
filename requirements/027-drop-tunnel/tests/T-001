@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-001"
+result_text='实现提交前已全库检索 Funnel、Tailscale、`ts.net`、`configure-funnel`、`FUNNEL READY`、`tailscale funnel`、`tailscale up`、`tailscale serve`。本轮范围内不再有可执行开通或恢复路径，不能只改措辞却留下能跑的脚本。检索范围包括脚本、文档和产品注释，不以规格背景中的起点清单为限。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  sdd_hits=0
+  exec_hits=0
+  hit_lines=()
+  while IFS= read -r file; do
+    [[ -z "${file}" || ! -f "${file}" ]] && continue
+    atdd_is_self_or_fixture "${file}" && continue
+    while IFS= read -r pname && IFS= read -r pre; do
+      [[ -z "${pname}" ]] && continue
+      if grep -I -q -E -e "${pre}" "${file}"; then
+        if atdd_is_sdd "${file}"; then
+          sdd_hits=$((sdd_hits + 1))
+        elif [[ "${file}" == deploy/k8s/* ]]; then
+          # 清单里的可执行开通路径也不能留，但本 PR 不改清单；若真出现命令式路径，仍判失败。
+          if grep -I -E -e "${ATDD_TS_CMD}[[:space:]]+(funnel|serve|up|login)|${ATDD_READY_WORD}|${ATDD_FUNNEL_SCRIPT}|${ATDD_LOGIN_HOST}" "${file}" >/dev/null; then
+            hit_lines+=("${pname} ${file}")
+            exec_hits=$((exec_hits + 1))
+          fi
+        else
+          hit_lines+=("${pname} ${file}")
+          exec_hits=$((exec_hits + 1))
+        fi
+      fi
+    done < <(atdd_exec_patterns)
+  done < <(atdd_repo_files)
+
+  if [[ "${exec_hits}" -ne 0 ]]; then
+    printf '%s\n' "${hit_lines[@]}" >&2
+    atdd_fail "仓库里还有可执行开通或恢复路径，共 ${exec_hits} 处"
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "全库检索可执行开通或恢复路径" "未发现可执行开通路径；规格原文命中 ${sdd_hits} 处，不作为开通步骤"
+
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

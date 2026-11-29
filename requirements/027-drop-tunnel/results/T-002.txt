@@ -1,0 +1,1 @@
+T-002	通过	`scripts/k8s/configure-funnel.sh` 已从仓库删除。其余脚本不得再调用它，不得再执行 `tailscale funnel` / `tailscale up` / `tailscale serve` 来开通或恢复入口，也不得再打印 `FUNNEL READY`。官方探测里 Ingress-nginx、只转到网关、受信任转发头仅限 Ingress 这些检查必须保留，018–026 既有项不缩小。	148	logs/T-002.log

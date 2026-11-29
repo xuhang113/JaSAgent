@@ -3,7 +3,7 @@
 # 不打印口令、内部令牌、模型密钥或通行证正文。
 # agent 相关项按当时从 Nacos 发现到的实例验收，不再写死 jasagent-agent-0 / jasagent-agent-1。
 # /v1/forward 探测走发现到的 agent Pod 本机回环 sidecar（127.0.0.1:18761），不打已删除的 sidecar Service。
-# gvisor-sidecar 检查的是 agent Pod 里的 sidecar 容器。现有的 egress 与 gVisor 检查范围不缩小。另增 Ingress-nginx（无 hostNetwork、gVisor、只转到网关）检查，不依赖 Funnel 是否已登录。
+# gvisor-sidecar 检查的是 agent Pod 里的 sidecar 容器。现有的 egress 与 gVisor 检查范围不缩小。另增 Ingress-nginx（无 hostNetwork、gVisor、只转到网关）和受信任转发头仅限 Ingress 的检查。Funnel / Tailscale 方案已废除，本脚本不开通、不恢复公网入口，也不把宿主机 NodePort 当成公网入口。
 set -euo pipefail
 
 NS=jasagent

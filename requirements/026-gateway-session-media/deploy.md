@@ -1,5 +1,7 @@
 # 部署记录 026-gateway-session-media
 
+> **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
+
 **时间**：2026-11-27（Asia/Shanghai）。本文件写规格第 9 到第 12 条在部署云电脑上的结果。验收环境是这台云电脑，不再依赖 Hang 的 Mac。口令、令牌、Funnel/Tailscale 凭证、Authorization、Cookie 和密钥原文不写入本文件。
 
 ATDD 第 1 到第 8 条已在 [PR #19](https://github.com/xuhang113/JaSAgent/pull/19) 通过，头提交是 [`6d3afbe`](https://github.com/xuhang113/JaSAgent/commit/6d3afbe2c61da97607bbddc03fb9b98fc411e772)（2026-11-27 15:57 Asia/Shanghai），产品实现基线是 [`35ac67bb`](https://github.com/xuhang113/JaSAgent/commit/35ac67bb1e8e710e5abd86e6a75ca048b4384154)。领队已独立核对 T-001 至 T-008 均为通过，并与已确认 spec 第 1–8 条对得上。该实现 PR 现在仍不合入。本分支从当时的 #19 头提交另开，只增加 `deploy/k8s` 和本记录，不改产品代码、测试或官方集群脚本，也不直接推 master。在 #19 合入之前，本 PR 会带上 #19 的提交，这是预期行为；本 PR 只覆盖规格第 9 到第 12 条，不能用来合入产品代码。
@@ -15,7 +17,7 @@ ATDD 第 1 到第 8 条已在 [PR #19](https://github.com/xuhang113/JaSAgent/pul
 - `JASAGENT_GATEWAY_JAEGER_ORIGIN`：`http://jasagent-jaeger.jasagent.svc.cluster.local:16686`（只含根地址，不含路径）
 - `JASAGENT_GATEWAY_FORWARDED_TRUSTED`：`10.42.0.63/32`（Ingress 控制器 Pod IP），不是 `0.0.0.0/0` 或 `::/0`
 - Ingress 后端仍只有 `jasagent-gateway:18721`。web、Nacos、MySQL、Redis、agent、agentpass、Jaeger 都不在 Ingress 上。附件没有单独的 Service。
-- 本轮不执行 `tailscale up` 或 `tailscale login`，也不验收 Funnel。验收时 `tailscaled` 未运行，`/var/lib/tailscale` 不存在。历史主机名不是可用入口。
+- 本轮不执行 Tailscale 开通（已废除，不再执行） 或 Tailscale 登录（已废除，不再执行），也不验收 Funnel。验收时 `tailscaled` 未运行，`/var/lib/tailscale` 不存在。历史主机名不是可用入口。
 - 业务容器除 MySQL、Redis 外仍使用 gVisor。官方探测没有删除或跳过 018–025 的既有项
 - 业务镜像用本分支上的 [PR #19](https://github.com/xuhang113/JaSAgent/pull/19) 产品提交打包，清单用本 PR。#19 仍未合入。
 
@@ -30,7 +32,7 @@ ATDD 第 1 到第 8 条已在 [PR #19](https://github.com/xuhang113/JaSAgent/pul
 | 服务 | 实测地址 |
 | --- | --- |
 | 本机 Ingress-nginx NodePort | Service `ingress-nginx/ingress-nginx-controller` 为 NodePort HTTP 30080 / HTTPS 30443，ClusterIP `10.43.2.239`，控制器 Pod `ingress-nginx-controller-788bbd94df-kshfc`，Pod IP `10.42.0.63`。Ingress 对象 `jasagent/jasagent-gateway` 的后端仍只有 `jasagent-gateway:18721`，并带有 `nginx.ingress.kubernetes.io/proxy-body-size: 64m`。2026-11-27 18:41:41 至 18:41:48（Asia/Shanghai）从宿主机访问 `127.0.0.1:30080/health` 和 `172.30.0.2:30080/health` 返回 HTTP 200、正文 `{"status":"up"}`，当时 `KUBE-NODEPORTS` 里有 30080 规则。这不是公网入口：节点没有 ExternalIP，Funnel / Tailscale 未运行，历史主机名不能写成可用。kube-proxy 因缺少 `xt_statistic` 仍无法稳定刷新全部规则，Pod 重建后 ClusterIP/NodePort 仍可能再次指向旧地址。第 9 条附件验收走的是网关 Pod IP。 |
-| 公网 Funnel | 本轮不验收、也没有恢复。没有执行 `tailscale up` 或 `tailscale login`。`tailscaled` 未运行，`/var/lib/tailscale` 不存在。不把历史主机名写成可用。 |
+| 公网 Funnel | 本轮不验收、也没有恢复。当时没有另跑登录或拉起命令（该方案已废除，不再执行）。`tailscaled` 未运行，`/var/lib/tailscale` 不存在。不把历史主机名写成可用。 |
 | 网关（集群内） | `http://jasagent-gateway.jasagent.svc.cluster.local:18721`，ClusterIP `10.43.245.50`。第 9 条重建后两个就绪副本的 Pod IP 是 `10.42.0.69` 和 `10.42.0.68` |
 | 控制台上游 jasagent-web（集群内） | `http://jasagent-web.jasagent.svc.cluster.local:18722`，ClusterIP `10.43.30.78`，Pod IP `10.42.0.55` |
 | Jaeger query（仅 ClusterIP） | `http://jasagent-jaeger.jasagent.svc.cluster.local:16686`，ClusterIP `10.43.168.188`，Pod IP `10.42.0.56` |
@@ -64,7 +66,7 @@ bash scripts/up-stack.sh
 bash scripts/k8s/probe-egress.sh
 ```
 
-没有执行 `tailscale up` 或 `tailscale login`。没有跳过 `ticket-issued` 或 `external-with-ticket`。官方探测须整体为 `PROBE PASSED`，018–025 既有项不缩小。
+当时没有另跑登录或拉起命令（该方案已废除，不再执行）。没有跳过 `ticket-issued` 或 `external-with-ticket`。官方探测须整体为 `PROBE PASSED`，018–025 既有项不缩小。
 
 ## 集成测试结果
 
@@ -90,6 +92,6 @@ bash scripts/k8s/probe-egress.sh
 
 ### 第 12 条：以 PR 提交清单和本记录，不恢复 Funnel，不把公网入口写成可用
 
-清单和本记录在本部署 PR 提交，环境地址和集成测试结果已回写到同一分支，没有直接推 master，也没有合入 [PR #19](https://github.com/xuhang113/JaSAgent/pull/19)。验收环境是部署的云电脑，没有改 Hang 的 Mac。本轮没有恢复 Funnel，没有执行 `tailscale up` 或 `tailscale login`，`tailscaled` 未运行，没有把公网入口或历史主机名写成可用。节点没有 ExternalIP。NodePort 30080 在本次核对当时可以访问 `/health`，但只是这台云电脑节点上的端口，不能当成公网入口，也不能替代已搁置的 Funnel。
+清单和本记录在本部署 PR 提交，环境地址和集成测试结果已回写到同一分支，没有直接推 master，也没有合入 [PR #19](https://github.com/xuhang113/JaSAgent/pull/19)。验收环境是部署的云电脑，没有改 Hang 的 Mac。本轮没有恢复 Funnel，当时没有另跑登录或拉起命令（该方案已废除，不再执行），`tailscaled` 未运行，没有把公网入口或历史主机名写成可用。节点没有 ExternalIP。NodePort 30080 在本次核对当时可以访问 `/health`，但只是这台云电脑节点上的端口，不能当成公网入口，也不能替代已废除的隧道。
 
 本 PR 等审查和领队核对后再合并，部署侧现在不合并。
