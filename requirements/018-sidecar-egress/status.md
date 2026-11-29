@@ -1,5 +1,7 @@
 # 018-sidecar-egress 状态
 
+> **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
+
 ## 2026-11-17（Asia/Shanghai）
 
 - 日期：2026-11-17（Asia/Shanghai）
@@ -22,11 +24,11 @@
 
 2026-11-16 11:28（Asia/Shanghai），Hang 在群里提出 019 仍按生产环境做：集群内用 Ingress-nginx 反向代理，挂到免费域名，免费资源可自行创建。领队随即组织复评，调研、实现、测试、部署均于 11:30 前后表决「通过」。11:51 领队锁定调整后的口径，并请 Hang 确认是否开工 019，同时选定主机名方案：购买域名接入 Cloudflare，或全免费使用 Tailscale Funnel 的 `*.ts.net`。
 
-锁定口径：稳定主机名 → Cloudflare Tunnel（或全免费时的 Tailscale Funnel）→ Ingress-nginx → 只转到 jasagent-gateway，不暴露 web、Nacos、MySQL、Redis 和 agent。这台云机没有公网 IP，隧道不能省；Ingress-nginx 不用 hostNetwork，并纳入 gVisor；SSE 要能穿过隧道和 Ingress；官方探测仍须 `PROBE PASSED`，egress/gVisor 不缩小。网关侧：`JASAGENT_GATEWAY_WEB_ORIGIN` 仍是集群内 web 上游；只信任 Ingress/隧道这一跳的 `X-Forwarded-*`；HTTPS 下 cookie 带 Secure，不写死跳到 `127.0.0.1` 或 HTTP。不用 trycloudflare，凭证不进仓库。
+当时锁定口径：稳定主机名 → Cloudflare Tunnel（或全免费时的 Tailscale Funnel）→ Ingress-nginx → 只转到 jasagent-gateway，不暴露 web、Nacos、MySQL、Redis 和 agent。这台云机没有公网 IP。当时认为隧道不能省。Funnel / Tailscale 方案已废除，不再接隧道，也不再把历史主机名当成入口。Ingress-nginx 不用 hostNetwork，并纳入 gVisor；官方探测仍须 `PROBE PASSED`，egress/gVisor 不缩小。网关侧：`JASAGENT_GATEWAY_WEB_ORIGIN` 仍是集群内 web 上游；只信任 Ingress 这一跳的 `X-Forwarded-*`；HTTPS 下 cookie 带 Secure，不写死跳到 `127.0.0.1` 或 HTTP。不用 trycloudflare，凭证不进仓库。
 
 截至本次开评核对（2026-11-17 07:18 Asia/Shanghai），JaSAgent 群在 11:51 请 Hang 确认之后没有新回复；领队 1:1 最后一条仍为 2026-11-16 07:22:24 的开评结论。Hang 尚未确认开工，也尚未选定主机名方案。确认前不写 `spec.md`，不改 Git 上或 Hang 的 Mac 上的代码，不部署。一轮只推进一块，因此今天不再另开一块，也不再让调研另交候选。
 
-下一棒：等 Hang 确认是否开工 `019-gateway-public-ingress`，并选定主机名方案（付费域名接入 Cloudflare，或全免费使用 `*.ts.net`）。
+当时的下一棒曾是等 Hang 确认是否开工 `019-gateway-public-ingress`，并在付费域名和全免费主机名之间选定。Funnel / Tailscale 的 `*.ts.net` 方案已废除，不再作为可选入口。
 
 ### 今天有没有开评
 

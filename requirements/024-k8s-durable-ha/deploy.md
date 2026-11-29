@@ -1,5 +1,7 @@
 # 部署记录 024-k8s-durable-ha
 
+> **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
+
 **时间**：2026-11-22（Asia/Shanghai）。本文件写规格第 7 到第 12 条在部署云电脑上的结果。验收环境是这台云电脑，不再依赖 Hang 的 Mac。口令、令牌、Funnel/Tailscale 凭证和密钥原文不写入本文件。
 
 ATDD 第 1 到第 6 条已在 [PR #15](https://github.com/xuhang113/JaSAgent/pull/15) 的 [`33a1c4bb`](https://github.com/xuhang113/JaSAgent/commit/33a1c4bbca339d201c70bb7443954b16eee10b3b) 通过，产品实现提交是 [`c42fdda8`](https://github.com/xuhang113/JaSAgent/commit/c42fdda8d4f69accea112480443d0d569fbb377d)，结果在 `requirements/024-k8s-durable-ha/results/`。本 PR 从 master [`390c4c8`](https://github.com/xuhang113/JaSAgent/commit/390c4c82861726b2d58500c4f38b00647bcddf06) 另开，只含 `deploy/k8s`、官方脚本和本记录，不改 [PR #15](https://github.com/xuhang113/JaSAgent/pull/15) 里的产品代码，也没有直接推 master。
@@ -13,7 +15,7 @@ ATDD 第 1 到第 6 条已在 [PR #15](https://github.com/xuhang113/JaSAgent/pul
 - 命名空间：`jasagent`（业务），`ingress-nginx`（入口控制器）
 - 网关 Deployment `spec.replicas=2`，就绪副本 2，`JASAGENT_GATEWAY_REPLICAS=2`。`JASAGENT_GATEWAY_WEB_ORIGIN=http://jasagent-web.jasagent.svc.cluster.local:18722`
 - `JASAGENT_GATEWAY_FORWARDED_TRUSTED` 只信任 Ingress 这一跳 `10.42.0.24/32`，不是 `0.0.0.0/0` 或 `::/0`
-- 公网路径仍应是 `*.ts.net` → Tailscale Funnel → Ingress-nginx NodePort `30080` → 只转到 `jasagent-gateway:18721`。更新后 `/var/lib/tailscale` 仍不在，`tailscaled` 未运行。本轮没有执行 `tailscale up` 或 `tailscale login`。若要重新登录，只在与 Hang 的私信里办理
+- 当时写成的公网路径（已废除，不是现行入口）曾是 `*.ts.net` → Tailscale Funnel → Ingress-nginx NodePort `30080` → 只转到 `jasagent-gateway:18721`。更新后 `/var/lib/tailscale` 仍不在，`tailscaled` 未运行。本轮当时没有另跑登录或拉起命令（该方案已废除，不再执行）。该方案已废除，不再恢复，也不再办理登录
 - Ingress 后端仍只有 `jasagent-gateway:18721`。没有把 web、Nacos、MySQL、Redis、agent 或 agentpass 挂到公网入口。agentpass 仍是 ClusterIP `10.43.215.11:18741`
 - MySQL 数据目录已切换为 PersistentVolumeClaim `jasagent-mysql-data`（StorageClass `local-path`，10Gi，RWO，卷 `pvc-e9675a2f-b57c-42cc-b5a7-e8eda1f133a7`）。该卷能挺过 Pod 删除，挺不过整机或 `/var/lib/rancher` 被清空
 - 业务镜像用 [PR #15](https://github.com/xuhang113/JaSAgent/pull/15) 头提交 `33a1c4bb`（产品提交 `c42fdda8`）打包，清单和官方脚本用本 PR。没有把产品代码提交到本分支
@@ -22,7 +24,7 @@ ATDD 第 1 到第 6 条已在 [PR #15](https://github.com/xuhang113/JaSAgent/pul
 
 | 服务 | 地址 |
 | --- | --- |
-| 公网入口 | 历史主机名是 `https://jasagent-cloud.tail01f87a.ts.net`。本轮 Funnel 状态不在，公网 `/health` 未复查 |
+| 公网入口 | 已废除，不是现行入口。历史主机名曾是 `https://jasagent-cloud.tail01f87a.ts.net（已废除，不是现行入口）`。本轮 Funnel 状态不在，公网 `/health` 未复查 |
 | Ingress-nginx Service | NodePort `10.43.170.185`，`80:30080/TCP`、`443:30443/TCP`。控制器 Pod `10.42.0.24`。官方探测的入口检查已通过。本轮从宿主机访问 `127.0.0.1:30080` 和 `172.30.0.2:30080` 未打通（30080 未在宿主机监听），不能代替集群外验收 |
 | 网关（集群内） | Service `10.43.212.22:18721`，`http://jasagent-gateway.jasagent.svc.cluster.local:18721`。就绪 Pod `10.42.0.25`、`10.42.0.26` |
 | 控制台上游 jasagent-web（集群内） | Service `10.43.128.40:18722`，`http://jasagent-web.jasagent.svc.cluster.local:18722` |
@@ -58,7 +60,7 @@ bash scripts/up-stack.sh
 bash scripts/k8s/probe-egress.sh
 ```
 
-没有执行 `tailscale up` 或 `tailscale login`。没有跳过 `ticket-issued` 或 `external-with-ticket`。
+当时没有另跑登录或拉起命令（该方案已废除，不再执行）。没有跳过 `ticket-issued` 或 `external-with-ticket`。
 
 ## 集成测试结果
 
@@ -78,7 +80,7 @@ bash scripts/k8s/probe-egress.sh
 
 ### 第 9 条：Funnel 与集群外登录
 
-未复查。2026-11-21 更新后 `/var/lib/tailscale` 不在了，本轮没有执行 `tailscale up` 或 `tailscale login`。集群外或手机登录、控制台 EventSource，以及 019 尚未正式关闭的 `/admin/cluster` 和未登录拦截，不能只在集群内代替。若要恢复 Funnel，只在与 Hang 的私信里办理。
+未复查。2026-11-21 更新后 `/var/lib/tailscale` 不在了，本轮当时没有另跑登录或拉起命令（该方案已废除，不再执行）。集群外或手机登录、控制台 EventSource，以及 019 尚未正式关闭的 `/admin/cluster` 和未登录拦截，不能只在集群内代替。该方案已废除，不再恢复，也不再办理登录。
 
 ### 第 10 条：无 systemd 时官方 prepare-cluster.sh 能拉起集群
 

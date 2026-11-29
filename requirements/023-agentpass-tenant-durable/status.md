@@ -1,5 +1,7 @@
 # 023-agentpass-tenant-durable 状态
 
+> **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
+
 ## 2026-11-22（Asia/Shanghai）
 
 - 日期：2026-11-22（Asia/Shanghai）
@@ -25,7 +27,7 @@
 
 确认前不写 `spec.md`，不改 Git 上或 Hang 的 Mac 上的代码，不部署。
 
-已锁定口径摘要：本轮只改 K8s 这一块。MySQL 数据目录改成持久卷，必须先把现有 `jasagent` 库迁过去再切卷，不能直接用空卷滚动掉当前 MySQL Pod；迁完之后，删/重建该 Pod 不得丢 020 会话和 023 证与流水。不新建库。整机或数据盘被清空不在本轮承诺里。网关至少 2 个就绪副本；若存活探测或 EventSource 仍在进程内、会挡住多副本，允许改 `jasagent-gateway`，由实现先开 PR，不动 `deploy/k8s`。不改 sidecar 和 agentpass 的产品约定。跨副本仍须满足 020 的 Cookie 与租户隔离。`JASAGENT_GATEWAY_FORWARDED_TRUSTED` 仍禁止 `0.0.0.0/0`。官方探测须改掉「必须单副本」的断言，改为至少 2 个就绪副本，web 上游仍是集群内地址；官方探测仍须 `PROBE PASSED`，018–023 的其余检查范围不得缩小。恢复 Funnel 公网路径（`*.ts.net` → Ingress-nginx → 只到 `jasagent-gateway:18721`），正式确认集群外或手机可登录、控制台 EventSource 经该 HTTPS 入口可用，并补上 019 尚未正式关闭的 `/admin/cluster` 和未登录拦截。若要重新登录，部署在私信里找 Hang，不在群里执行 `tailscale up`；不暴露 web、Nacos、MySQL、Redis、agent 或 agentpass。把已验证的无 systemd 进程拉起方式收进官方 `prepare-cluster.sh`。不做每会话技能摘要、日程推送、多媒体、外部插件、CodeReview，也不做 Nacos 集群化或 Redis 持久化。界面仍只用 `jasagent-web`。有网关代码就先由实现开 PR（不动 `deploy/k8s`），再代码审查、测试，最后部署开 PR；纯清单则由部署开 PR，不要直接推 master。
+已锁定口径摘要：本轮只改 K8s 这一块。MySQL 数据目录改成持久卷，必须先把现有 `jasagent` 库迁过去再切卷，不能直接用空卷滚动掉当前 MySQL Pod；迁完之后，删/重建该 Pod 不得丢 020 会话和 023 证与流水。不新建库。整机或数据盘被清空不在本轮承诺里。网关至少 2 个就绪副本；若存活探测或 EventSource 仍在进程内、会挡住多副本，允许改 `jasagent-gateway`，由实现先开 PR，不动 `deploy/k8s`。不改 sidecar 和 agentpass 的产品约定。跨副本仍须满足 020 的 Cookie 与租户隔离。`JASAGENT_GATEWAY_FORWARDED_TRUSTED` 仍禁止 `0.0.0.0/0`。官方探测须改掉「必须单副本」的断言，改为至少 2 个就绪副本，web 上游仍是集群内地址；官方探测仍须 `PROBE PASSED`，018–023 的其余检查范围不得缩小。当时计划恢复的入口（该方案已废除，不再恢复）（`*.ts.net` → Ingress-nginx → 只到 `jasagent-gateway:18721`），正式确认集群外或手机可登录、控制台 EventSource 经该 HTTPS 入口可用，并补上 019 尚未正式关闭的 `/admin/cluster` 和未登录拦截。若要重新登录，部署在私信里找 Hang，不再执行开通（该方案已废除）；不暴露 web、Nacos、MySQL、Redis、agent 或 agentpass。把已验证的无 systemd 进程拉起方式收进官方 `prepare-cluster.sh`。不做每会话技能摘要、日程推送、多媒体、外部插件、CodeReview，也不做 Nacos 集群化或 Redis 持久化。界面仍只用 `jasagent-web`。有网关代码就先由实现开 PR（不动 `deploy/k8s`），再代码审查、测试，最后部署开 PR；纯清单则由部署开 PR，不要直接推 master。
 
 ### 今天有没有开评
 
@@ -56,7 +58,7 @@
 
 确认前不写 `spec.md`，不改 Git 上或 Hang 的 Mac 上的代码，不部署。
 
-已锁定口径摘要：本轮只改 K8s 这一块。MySQL 数据目录改成持久卷，必须先把现有 `jasagent` 库迁过去再切卷，不能直接用空卷滚动掉当前 MySQL Pod；迁完之后，删/重建该 Pod 不得丢 020 会话和 023 证与流水。不新建库。整机或数据盘被清空不在本轮承诺里。网关至少 2 个就绪副本；若存活探测或 EventSource 仍在进程内、会挡住多副本，允许改 `jasagent-gateway`，由实现先开 PR，不动 `deploy/k8s`。不改 sidecar 和 agentpass 的产品约定。跨副本仍须满足 020 的 Cookie 与租户隔离。`JASAGENT_GATEWAY_FORWARDED_TRUSTED` 仍禁止 `0.0.0.0/0`。官方探测须改掉「必须单副本」的断言，改为至少 2 个就绪副本，web 上游仍是集群内地址；官方探测仍须 `PROBE PASSED`，018–023 的其余检查范围不得缩小。恢复 Funnel 公网路径（`*.ts.net` → Ingress-nginx → 只到 `jasagent-gateway:18721`），正式确认集群外或手机可登录、控制台 EventSource 经该 HTTPS 入口可用，并补上 019 尚未正式关闭的 `/admin/cluster` 和未登录拦截。若要重新登录，部署在私信里找 Hang，不在群里执行 `tailscale up`；不暴露 web、Nacos、MySQL、Redis、agent 或 agentpass。把已验证的无 systemd 进程拉起方式收进官方 `prepare-cluster.sh`。不做每会话技能摘要、日程推送、多媒体、外部插件、CodeReview，也不做 Nacos 集群化或 Redis 持久化。界面仍只用 `jasagent-web`。有网关代码就先由实现开 PR（不动 `deploy/k8s`），再代码审查、测试，最后部署开 PR；纯清单则由部署开 PR，不要直接推 master。
+已锁定口径摘要：本轮只改 K8s 这一块。MySQL 数据目录改成持久卷，必须先把现有 `jasagent` 库迁过去再切卷，不能直接用空卷滚动掉当前 MySQL Pod；迁完之后，删/重建该 Pod 不得丢 020 会话和 023 证与流水。不新建库。整机或数据盘被清空不在本轮承诺里。网关至少 2 个就绪副本；若存活探测或 EventSource 仍在进程内、会挡住多副本，允许改 `jasagent-gateway`，由实现先开 PR，不动 `deploy/k8s`。不改 sidecar 和 agentpass 的产品约定。跨副本仍须满足 020 的 Cookie 与租户隔离。`JASAGENT_GATEWAY_FORWARDED_TRUSTED` 仍禁止 `0.0.0.0/0`。官方探测须改掉「必须单副本」的断言，改为至少 2 个就绪副本，web 上游仍是集群内地址；官方探测仍须 `PROBE PASSED`，018–023 的其余检查范围不得缩小。当时计划恢复的入口（该方案已废除，不再恢复）（`*.ts.net` → Ingress-nginx → 只到 `jasagent-gateway:18721`），正式确认集群外或手机可登录、控制台 EventSource 经该 HTTPS 入口可用，并补上 019 尚未正式关闭的 `/admin/cluster` 和未登录拦截。若要重新登录，部署在私信里找 Hang，不再执行开通（该方案已废除）；不暴露 web、Nacos、MySQL、Redis、agent 或 agentpass。把已验证的无 systemd 进程拉起方式收进官方 `prepare-cluster.sh`。不做每会话技能摘要、日程推送、多媒体、外部插件、CodeReview，也不做 Nacos 集群化或 Redis 持久化。界面仍只用 `jasagent-web`。有网关代码就先由实现开 PR（不动 `deploy/k8s`），再代码审查、测试，最后部署开 PR；纯清单则由部署开 PR，不要直接推 master。
 
 ### 今天有没有开评
 

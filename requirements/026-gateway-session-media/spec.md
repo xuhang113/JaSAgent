@@ -1,5 +1,7 @@
 # 需求 026 网关会话多媒体
 
+> **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
+
 **状态**: 已确认
 
 确认记录见同目录 `review.md`。2026-11-25 至 2026-11-26（Asia/Shanghai）领队、调研、实现、测试、部署、代码review 均已通过，补充已并进口径。Hang 于 2026-11-26 约 13:20（Asia/Shanghai）确认「026开工」，并于约 13:25 指定「去掉隧道放到 027」。对照确认时的 master [`52d9380`](https://github.com/xuhang113/JaSAgent/commit/52d9380e6b530a343a80445d3821600c1e670753)，产品基线仍为 [`078ad78`](https://github.com/xuhang113/JaSAgent/commit/078ad7899db4ab7644c9001104fbd1b33570ee00)，未改产品代码。024 整块和 019 已于 2026-11-24 按 Hang 放弃集群外走查正式关闭；公网入口仍不能写成可用。

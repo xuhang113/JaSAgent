@@ -1,5 +1,7 @@
 # 测试规范 019
 
+> **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
+
 **来源**: 同目录 `spec.md` 的测试要求
 
 第 1 到第 8 条在 ATDD 阶段验收。第 9 到第 14 条（含 Tailscale Funnel 主机名、Ingress-nginx、公网登录、官方探测和 `deploy.md`）在部署阶段由部署验收，本文件不列入。

@@ -1,5 +1,7 @@
 # 测试规范 025
 
+> **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
+
 **来源**: 同目录 `spec.md` 的测试要求
 
 第 1 到第 8 条在仓库内判定，于 ATDD 阶段验收，不依赖集群里的 Jaeger。第 9 到第 13 条（Jaeger 界面能看到根 span 为 `jasagent.execution` 的链路、官方探测仍须 `PROBE PASSED`、Ingress 仍只到网关且 Jaeger 只走 ClusterIP、重启丢链路和 NetworkPolicy 不当作通过条件、部署 PR 与 `deploy.md`）在部署阶段由部署验收，本文件不列入。

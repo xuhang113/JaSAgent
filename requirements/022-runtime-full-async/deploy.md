@@ -1,5 +1,7 @@
 # 部署记录 022-runtime-full-async
 
+> **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
+
 **时间**：2026-11-19（Asia/Shanghai）。本文件写规格第 10 到第 12 条在部署云电脑上的实测结果。验收环境是这台云电脑，不再依赖 Hang 的 Mac。口令、令牌、票据和密钥不写入本文件。
 
 ATDD 第 1 到第 9 条已在 [PR #11](https://github.com/xuhang113/JaSAgent/pull/11) 的 `95db3394eda4783e11efefe681a10dd758240c43` 通过，产品实现提交是 `197ffe6e1125c84be823a944ecaa53dc8fc592eb`，结果在 `requirements/022-runtime-full-async/results/`。本文件是在该提交的 agent 镜像上到集群验收后回写的结果。本轮没有修改 `deploy/k8s`，也没有直接推 master。
@@ -11,9 +13,9 @@ ATDD 第 1 到第 9 条已在 [PR #11](https://github.com/xuhang113/JaSAgent/pul
 - 网关副本：1。实测 `spec.replicas=1` 且 `readyReplicas=1`
 - `JASAGENT_GATEWAY_WEB_ORIGIN`：`http://jasagent-web.jasagent.svc.cluster.local:18722`
 - `JASAGENT_GATEWAY_FORWARDED_TRUSTED`：`10.42.0.18/32`（Ingress 控制器 Pod IP），不是 `0.0.0.0/0` 或 `::/0`
-- 公网路径仍是 `https://jasagent-cloud.tail01f87a.ts.net` → Tailscale Funnel → Ingress-nginx NodePort `30080` → 只转到 `jasagent-gateway:18721`
+- 历史公网路径（已废除，不是现行入口）曾是 `https://jasagent-cloud.tail01f87a.ts.net（已废除，不是现行入口）` → Tailscale Funnel → Ingress-nginx NodePort `30080` → 只转到 `jasagent-gateway:18721`
 - 业务容器除 MySQL、Redis 外仍使用 gVisor。官方 `scripts/k8s/probe-egress.sh` 本轮没有修改，既有 egress、sidecar 线程与 gVisor 检查没有删除
-- 本轮没有执行 `tailscale up` 或 `tailscale login`
+- 本轮当时没有另跑登录或拉起命令（该方案已废除，不再执行）
 - agent 生产默认仍是 `jasagent.app.tomcat-platform-workers=0`（不替换 Tomcat 自己的线程池）。sidecar 生产默认仍是 `jasagent.sidecar.tomcat-platform-workers=0`。agent 清单里没有压低线程上限的环境变量或启动参数
 - agent StatefulSet 的 HPA 仍是最小 2、最大 10。滚动前后副本数随 CPU 在 3 到 5 之间变化，本轮没有改 HPA，也没有把副本数钉死
 
@@ -21,7 +23,7 @@ ATDD 第 1 到第 9 条已在 [PR #11](https://github.com/xuhang113/JaSAgent/pul
 
 | 服务 | 实测地址 |
 | --- | --- |
-| 公网入口 | `https://jasagent-cloud.tail01f87a.ts.net`。路径为该主机名 → Tailscale Funnel → Ingress-nginx NodePort `30080` → 只转到 `jasagent-gateway:18721`。从这台云电脑访问时使用 `curl --resolve jasagent-cloud.tail01f87a.ts.net:443:<公网 IP>` |
+| 公网入口 | 已废除，不是现行入口。历史主机名曾是 `https://jasagent-cloud.tail01f87a.ts.net（已废除，不是现行入口）`。路径为该主机名 → Tailscale Funnel → Ingress-nginx NodePort `30080` → 只转到 `jasagent-gateway:18721`。从这台云电脑访问时使用 `当时的解析访问（已废除，命令已移除）` |
 | 本机 Ingress-nginx | `http://127.0.0.1:30080`（Service `ingress-nginx/ingress-nginx-controller`，NodePort HTTP 30080 / HTTPS 30443） |
 | 网关（集群内） | `http://jasagent-gateway.jasagent.svc.cluster.local:18721`，ClusterIP `10.43.183.90`。网关 Pod 是 `jasagent-gateway-7fd99d7ff7-prsmn`，Pod IP `10.42.0.32` |
 | 控制台上游 jasagent-web（集群内） | `http://jasagent-web.jasagent.svc.cluster.local:18722`，ClusterIP `10.43.106.194`，Pod `jasagent-web-787f99576-p9d94`，Pod IP `10.42.0.23` |
@@ -35,7 +37,7 @@ ATDD 第 1 到第 9 条已在 [PR #11](https://github.com/xuhang113/JaSAgent/pul
 | mysql | `jasagent-mysql.jasagent.svc.cluster.local:3306`，ClusterIP `10.43.157.90`，Pod `jasagent-mysql-565b56b555-l5qjr`，Pod IP `10.42.0.6`。本轮没有删除或重建这个 Pod，uid 仍是 `5af2e226-a9ff-4d09-ae0c-e809a0dece1a` |
 | redis | `jasagent-redis.jasagent.svc.cluster.local:6379`，ClusterIP `10.43.210.7`，Pod `jasagent-redis-679668c9f-lcjrd`，Pod IP `10.42.0.5` |
 | Ingress 控制器 Pod | `ingress-nginx-controller-788bbd94df-jrxz6`，Pod IP `10.42.0.18` |
-| 本机 Tailscale | 主机名 `jasagent-cloud`，稳定主机名 `jasagent-cloud.tail01f87a.ts.net`，IPv4 `100.69.17.4` |
+| 本机 Tailscale | 主机名 `jasagent-cloud`，历史主机名（已废除，不是现行入口），IPv4 `100.69.17.4` |
 
 ## 本轮清单
 
@@ -57,7 +59,7 @@ kubectl -n jasagent port-forward --address 127.0.0.1 svc/jasagent-gateway 18721:
 # 然后跑本机既有的 015 风格 I-001 至 I-016 运行器（不在仓库里）
 ```
 
-本轮没有修改 `scripts/up-stack.sh`、`scripts/k8s/prepare-cluster.sh`、`scripts/k8s/configure-funnel.sh` 或 `scripts/k8s/probe-egress.sh`。验收前本机 Funnel 一度因 `tailscaled` 离线，从这台机器访问公网边缘出现 TLS unexpected EOF。恢复时只按原参数重启了已有状态的 `tailscaled`，并再次执行 `tailscale funnel --bg http://127.0.0.1:30080`。没有执行 `tailscale up` 或 `tailscale login`。
+本轮没有修改 `scripts/up-stack.sh`、`scripts/k8s/prepare-cluster.sh`、`后来被 027 删除的开通脚本` 或 `scripts/k8s/probe-egress.sh`。验收前本机 Funnel 一度因 `tailscaled` 离线，从这台机器访问公网边缘出现 TLS unexpected EOF。当时曾按原参数重启过本机状态并恢复过入口。该方案已废除，命令已从文档移除，不再执行。当时没有另跑登录或拉起命令（该方案已废除，不再执行）。
 
 ## 集成测试结果
 
@@ -71,7 +73,7 @@ kubectl -n jasagent port-forward --address 127.0.0.1 svc/jasagent-gateway 18721:
 
 ### 公网 Funnel
 
-`GET https://jasagent-cloud.tail01f87a.ts.net/health` 在 11:53:28（Asia/Shanghai）返回 200，正文为 `{"status":"up"}`。Ingress 后端仍只有 `jasagent-gateway:18721`。
+`GET https://jasagent-cloud.tail01f87a.ts.net（已废除，不是现行入口）/health` 在 11:53:28（Asia/Shanghai）返回 200，正文为 `{"status":"up"}`。Ingress 后端仍只有 `jasagent-gateway:18721`。
 
 ### 规格第 10 到第 12 条
 

@@ -1,5 +1,7 @@
 # 部署记录 025-otel-jaeger-mvp
 
+> **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
+
 **时间**：2026-11-24（Asia/Shanghai）。本文件写规格第 9 到第 13 条在部署云电脑上的结果。验收环境是这台云电脑，不再依赖 Hang 的 Mac。口令、令牌、Funnel/Tailscale 凭证和密钥原文不写入本文件。
 
 ATDD 第 1 到第 8 条已在 [PR #17](https://github.com/xuhang113/JaSAgent/pull/17) 通过，头提交是 [`475bc7b`](https://github.com/xuhang113/JaSAgent/commit/475bc7b21e9e8420f4d40c6f0b4607f0c45364b0)，产品实现提交是 [`ba44725`](https://github.com/xuhang113/JaSAgent/commit/ba44725c05c61f6dcf6b7a8d0452595ed2fdc7c6)，结果在 `requirements/025-otel-jaeger-mvp/results/`。该 PR 已于 19:01:19（Asia/Shanghai）用 merge commit [`7b97aac`](https://github.com/xuhang113/JaSAgent/commit/7b97aac94803813a59f12df33dd5d506ebcfa981) 合入 master，没有 squash，也没有直接推 master。本分支从这次合并之后的 master 另开，只含 `deploy/k8s`、官方脚本和本记录，不改 [PR #17](https://github.com/xuhang113/JaSAgent/pull/17) 里的产品代码，也没有直接推 master。
@@ -16,7 +18,7 @@ ATDD 第 1 到第 8 条已在 [PR #17](https://github.com/xuhang113/JaSAgent/pul
 - `JASAGENT_OTEL_ENDPOINT`（agent）：`http://jasagent-otel-collector.jasagent.svc.cluster.local:4318/v1/traces`
 - `JASAGENT_GATEWAY_FORWARDED_TRUSTED`：`10.42.0.21/32`（Ingress 控制器 Pod IP），不是 `0.0.0.0/0` 或 `::/0`
 - Ingress 后端仍只有 `jasagent-gateway:18721`。Jaeger、web、Nacos、MySQL、Redis、agent、agentpass 都不在 Ingress 上。Jaeger Service 类型是 ClusterIP，端口 16686 和 4317，没有 nodePort
-- 本轮不执行 `tailscale up` 或 `tailscale login`，也不验收 Funnel
+- 本轮不执行 Tailscale 开通（已废除，不再执行） 或 Tailscale 登录（已废除，不再执行），也不验收 Funnel
 - NetworkPolicy 按现有风格补了规则，但本集群因缺少 `CONFIG_IP_SET` 不会真正生效，不当作通过条件
 - 业务容器除 MySQL、Redis 外仍使用 gVisor，Jaeger 和 otel-collector 也是 gVisor。官方探测没有删除或跳过 018–024 的既有项
 - 业务镜像用已合入 master 的 [PR #17](https://github.com/xuhang113/JaSAgent/pull/17) 产品提交打包，清单和官方脚本用本 PR
@@ -28,7 +30,7 @@ ATDD 第 1 到第 8 条已在 [PR #17](https://github.com/xuhang113/JaSAgent/pul
 | 服务 | 实测地址 |
 | --- | --- |
 | 本机 Ingress-nginx NodePort | Service `ingress-nginx/ingress-nginx-controller` 为 NodePort HTTP 30080 / HTTPS 30443，ClusterIP `10.43.59.187`，控制器 Pod `ingress-nginx-controller-788bbd94df-k6gkc`，Pod IP `10.42.0.21`。Ingress 对象 `jasagent/jasagent-gateway` 的后端仍只有 `jasagent-gateway:18721`。本轮从宿主机访问 `127.0.0.1:30080` 和 `172.30.0.2:30080` 未能连通：k3s kube-proxy 的 `iptables-restore` 报 `Extension statistic revision 0 not supported, missing kernel module?`，本机内核 `6.12.113+` 没有 `xt_statistic` 模块，`KUBE-NODEPORTS` 链因此是空的。官方探测里的入口检查已通过。第 9 条经网关的验收改走网关 Pod IP（见下） |
-| 公网 Funnel | 本轮不验收。没有执行 `tailscale up` 或 `tailscale login` |
+| 公网 Funnel | 本轮不验收。当时没有另跑登录或拉起命令（该方案已废除，不再执行） |
 | 网关（集群内） | `http://jasagent-gateway.jasagent.svc.cluster.local:18721`，ClusterIP `10.43.74.18`。两个就绪副本的 Pod IP 是 `10.42.0.22` 和 `10.42.0.23` |
 | 控制台上游 jasagent-web（集群内） | `http://jasagent-web.jasagent.svc.cluster.local:18722`，ClusterIP `10.43.169.63`，Pod IP `10.42.0.14` |
 | Jaeger query（仅 ClusterIP） | `http://jasagent-jaeger.jasagent.svc.cluster.local:16686`，ClusterIP `10.43.232.42`，Pod `jasagent-jaeger-bcfd89f54-72ngn`，Pod IP `10.42.0.15`。经网关路径为 `/admin/jaeger`。OTLP gRPC 端口 4317 也在同一 ClusterIP 上 |
@@ -60,7 +62,7 @@ bash scripts/up-stack.sh
 bash scripts/k8s/probe-egress.sh
 ```
 
-没有执行 `tailscale up` 或 `tailscale login`。没有跳过 `ticket-issued` 或 `external-with-ticket`。验 Jaeger 界面时，先走一条会打点的请求，再用 admin 经网关打开 `/admin/jaeger`，确认能看到根 span 为 `jasagent.execution` 的链路，不用内存里的执行详情 traceId 去对。
+当时没有另跑登录或拉起命令（该方案已废除，不再执行）。没有跳过 `ticket-issued` 或 `external-with-ticket`。验 Jaeger 界面时，先走一条会打点的请求，再用 admin 经网关打开 `/admin/jaeger`，确认能看到根 span 为 `jasagent.execution` 的链路，不用内存里的执行详情 traceId 去对。
 
 ## 集成测试结果
 

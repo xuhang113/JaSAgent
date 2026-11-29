@@ -51,7 +51,7 @@ public class TrustedForwardedHeaderFilter extends OncePerRequestFilter implement
     /**
      * 使用启动时解析好的名单。名单为空时每个请求都按不受信任处理。
      *
-     * @param proxies 受信任的 Ingress / Funnel 地址
+     * @param proxies 受信任的 Ingress 地址。Funnel / Tailscale 方案已废除，这里只认 Ingress 这一跳。
      */
     public TrustedForwardedHeaderFilter(TrustedProxyList proxies) {
         this.proxies = proxies;

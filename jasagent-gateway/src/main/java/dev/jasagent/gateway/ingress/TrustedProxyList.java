@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 受信任的 Ingress-nginx / Funnel 这一跳。
+ * 受信任的 Ingress-nginx 这一跳。Funnel / Tailscale 方案已废除，名单里不写隧道或公网主机名。
  * 只认直接连到网关的套接字地址，不认客户端写在 X-Forwarded-For 里的地址。
  * 名单默认空白：本机明文、集群内直连，以及任意客户端自带的 X-Forwarded-*，都不会被当成 HTTPS。
  * 部署把 Ingress 这一跳的 IP 或 CIDR 配到 {@link #PROPERTY}，不要写成 0.0.0.0/0，也不要写公网主机名或凭证。

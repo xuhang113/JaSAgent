@@ -1,5 +1,7 @@
 # 需求 025 OpenTelemetry 到 Jaeger 的链路 MVP 评审记录
 
+> **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
+
 - 日期：2026-11-24（Asia/Shanghai）
 - 块：运行时接线、网关 admin 反代和控制台入口（`jasagent-app`、`jasagent-gateway`、`jasagent-web`），以及集群里的内存 Jaeger 与采集器 traces 管道（`deploy/k8s`，含官方一键拉起和探测脚本中与本轮相关的等待项）。实现阶段只改 app、gateway、web，不动 `deploy/k8s`
 - 结论：已确认。领队、调研、实现、测试、部署、代码review 均写「通过」，补充已并进口径。Hang 于 2026-11-24 约 09:23（Asia/Shanghai）确认「开工」。本文件和 `spec.md` 在确认之后写成。024-k8s-durable-ha 的实现 [PR #15](https://github.com/xuhang113/JaSAgent/pull/15)、部署 [PR #16](https://github.com/xuhang113/JaSAgent/pull/16) 已按顺序合入（合并提交分别为 [`4043ebc`](https://github.com/xuhang113/JaSAgent/commit/4043ebccdb86b29540f254cd07a79cec5e036a33)、[`5d7c4fe`](https://github.com/xuhang113/JaSAgent/commit/5d7c4fe60595a32ce4c2e8fc50132c381297526c)）。第 9 条 Funnel 继续搁置，024 整块和 019 仍不正式关闭。确认时 master 为 [`40fa7b4`](https://github.com/xuhang113/JaSAgent/commit/40fa7b40cf4f6989ce5588ed09ea747187f80cd7)（2026-11-24 07:16 Asia/Shanghai 的文档提交），未改产品代码。

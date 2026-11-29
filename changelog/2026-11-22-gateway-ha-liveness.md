@@ -1,5 +1,7 @@
 # 网关存活探测跨副本
 
+> **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
+
 - 日期：2026-11-22（Asia/Shanghai）
 - 做了什么：把 agent 存活从网关进程内的表改成写入已有库 jasagent 的 jasagent_gateway_liveness。地址、账号和口令文件继续用粘性库那一组 jasagent.gateway.affinity.jdbc-url、username、password-file，不新建库，也不加 Redis 或其它中间件。每个副本用自己的副本编号维护本进程的 TCP 长连接，并只改自己那一行的连接标记和心跳。一个副本断开只把自己标成未连接，不删心跳，也不清掉另一个副本仍在有效期内的心跳。选路和集群页读的是任一副本仍连接且心跳未过期的共享结果。控制台 EventSource 仍走 /api/executions/{id}/events，网关按长连接原样转发，不把响应整段读进内存，也不另存一份进程内订阅。登录会话仍在同一库，同一用户的会话 Cookie 在任一就绪副本上可读。转发头信任范围不变。本机缺省副本数仍是 1，扩到至少 2 个就绪副本留给部署。
 - 涉及模块：jasagent-gateway。本轮不改 jasagent-web、jasagent-sidecar、jasagent-agentpass、agentpass-server、deploy/k8s、scripts/k8s/probe-egress.sh、scripts/k8s/prepare-cluster.sh、scripts/up-stack.sh。/v1/tickets 的领证、校验、核销约定不变。

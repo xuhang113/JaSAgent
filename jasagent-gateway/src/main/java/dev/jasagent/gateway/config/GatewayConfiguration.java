@@ -37,7 +37,7 @@ import java.util.Map;
  * 组装网关运行时需要的登录、令牌、粘性、集群、长连接和控制台上游。
  * 长连接默认开启，只连当时从 Nacos 查到的实例。测试把它关掉。
  * 登录会话在 MySQL。存活探测按网关副本写入同一库并跨副本读取。本机缺省副本数仍是 1。
- * 转发头默认不信任任何地址，只有配置的 Ingress/Funnel 这一跳可以声明 HTTPS。
+ * 转发头默认不信任任何地址，只有配置的 Ingress 这一跳可以声明 HTTPS。Funnel / Tailscale 方案已废除。
  */
 @Configuration
 public class GatewayConfiguration {
@@ -215,7 +215,7 @@ public class GatewayConfiguration {
     }
 
     /**
-     * 受信任的 Ingress/Funnel 这一跳。默认空白，本机和集群内明文直连都不采用 X-Forwarded-*。
+     * 受信任的 Ingress 这一跳。默认空白，本机和集群内明文直连都不采用 X-Forwarded-*。Funnel / Tailscale 方案已废除。
      * 环境变量 {@code JASAGENT_GATEWAY_FORWARDED_TRUSTED} 可以覆盖这项。不要把凭证写进这个值。
      *
      * @param trusted 逗号分隔的 IP 或 CIDR

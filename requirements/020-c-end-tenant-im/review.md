@@ -1,5 +1,7 @@
 # 需求 020 多租户注册与 IM 会话壳评审记录
 
+> **已废除（027）**：Funnel / Tailscale 方案已废除。下文若出现 Funnel、Tailscale、历史 `*.ts.net` 或宿主机 NodePort，只是当时记录，不是现行公网入口，也不能当作开通或恢复步骤。公网入口仍不能写成可用。019 的受信任转发头、Secure Cookie 和相对跳转仍然有效，废除的只是这条隧道。
+
 - 日期：2026-11-18（Asia/Shanghai）
 - 块：网关与控制台（实现改 `jasagent-gateway`、`jasagent-web`；账号存储涉及 `jasagent-auth`；聊天会话已在 `jasagent-persist` / `jasagent-controller`。`deploy/k8s` 在 ATDD 之后由部署走 PR 补持久化清单）
 - 结论：已确认。领队、实现、测试、部署均写「通过」，调研同意同一口径。Hang 于 2026-11-18 约 10:29（Asia/Shanghai）确认「开工」，一并确认总功能计划、020 开工，以及从 020 起改为「实现开 PR → 代码审查 → 测试 → 部署开 PR」，不再直接推 master。本文件和 `spec.md` 在确认之后写成。
@@ -38,7 +40,7 @@ Hang 于 2026-11-18 约 09:08（Asia/Shanghai）在群里指出：公网控制�
 3. 网关必须拒绝非 admin 访问集群接口（至少包括 `GET /api/cluster`）以及非 admin 打开集群页；不得只靠 `jasagent-web` 隐藏入口。网关必须在转发前拒绝访问他人会话（列表、详情、消息、时间线、删除等），不得只依赖 agent 侧 `SessionLedger` 或前端隐藏。admin 可以看集群监控，但也不能通过会话接口读取他人会话。
 4. 用户侧做成 IM 会话壳：已登录用户可以查看自己的会话列表并新建会话。本轮不做每会话关注事项、skill 自动总结、集群整理 skill，也不改问答执行模型（全程异步放到后续轮次）。
 5. 账号、登录会话和聊天会话必须落到已有 MySQL（优先使用集群里已有的库，网关亲和性与 `SessionLedger` 已经在用）。不得把 emptyDir 或仅存在于网关 Pod 本地磁盘的文件目录当成唯一存储。持久卷可以作为工作区等文件的补充，但不能代替账号和会话账本。口令仍用 PBKDF2（或同等单向哈希）存放，不得明文入库；口令、JDBC 口令、会话令牌不进 Git、日志、异常或响应；JDBC 地址仍不能带 `password=`。
-6. 公网入口维持 019：`https://jasagent-cloud.tail01f87a.ts.net` → Funnel → Ingress-nginx → 只转到 `jasagent-gateway:18721`。不通过该入口暴露 `jasagent-web`、Nacos、MySQL、Redis、agent 或监控。会话 Cookie `JASAGENT_SESSION` 仍为 HttpOnly、path `/`、SameSite=Lax；Secure 只在受信任上一跳声明 HTTPS 时加上。跳转保持相对路径。网关仍按单副本。
+6. 当时公网入口曾沿用 019 的历史主机名（已废除，不是现行入口）`https://jasagent-cloud.tail01f87a.ts.net（已废除，不是现行入口）` → Funnel → Ingress-nginx → 只转到 `jasagent-gateway:18721`。不通过该入口暴露 `jasagent-web`、Nacos、MySQL、Redis、agent 或监控。会话 Cookie `JASAGENT_SESSION` 仍为 HttpOnly、path `/`、SameSite=Lax；Secure 只在受信任上一跳声明 HTTPS 时加上。跳转保持相对路径。网关仍按单副本。
 7. 从 020 起，实现按本 spec 提交时开 Pull Request，不再直接推 master。由 JaSAgent 代码review 对照本 spec 审查隔离、权限和会话边界；有阻断问题退回实现，通过后再交给测试写 tdd 并跑验收。测试全部通过后，部署对 `deploy/k8s` 和 `deploy.md` 开 PR，审查后再合并、再上集群。调研把本目录的 `review.md` 和 `spec.md` 先交到仓库，不挡开工。
 8. 后面轮次（sidecar 出站占线程、运行时全程异步、每会话关注事项与 skill 自动总结、日程提醒和手机推送、多媒体、外部插件、面向用户的 CodeReview 助手）仍在总计划里，不在本轮实现，也不从总目标里删掉。
 9. 本轮改到的模块必须补齐注释、常量、类、方法、测试代码和可执行测试脚本。变更记录不能代替本轮 ATDD。官方探测仍须 `PROBE PASSED`，015–018 的 egress、gVisor 范围不缩小。验收以部署的云电脑为准。
