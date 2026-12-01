@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-007"
+result_text='第 2 到第 5 条的拦截只作用于 `/v1/forward` 要拨的上游。sidecar 访问 agentpass（集群里是 `http://jasagent-agentpass.jasagent.svc.cluster.local:18741`）照旧，不能被拦住。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  office="${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/HttpTicketOffice.java"
+  manifest="${REPO_ROOT}/deploy/k8s/agent.yaml"
+  if grep -q 'UntrustedDestinations' "${office}"; then
+    echo "通行证客户端走了目的地拦截。" >&2
+    exit 1
+  fi
+  if ! grep -q 'jasagent-agentpass.jasagent.svc.cluster.local:18741' "${office}"; then
+    echo "通行证客户端没有保留集群内 agentpass 地址。" >&2
+    exit 1
+  fi
+  if ! grep -q 'value: http://jasagent-agentpass.jasagent.svc.cluster.local:18741$' "${manifest}"; then
+    echo "部署清单里的 sidecar agentpass 地址被改了。" >&2
+    exit 1
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "通行证客户端不经 /v1/forward 拦截" "通过" >> "${ATDD_LOG}"
+  atdd_mvn_test "jasagent-sidecar" "SidecarDestinationTest#agentpassSelfCallStaysAllowed"
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "访问 agentpass 不被拦住" "通过" >> "${ATDD_LOG}"
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

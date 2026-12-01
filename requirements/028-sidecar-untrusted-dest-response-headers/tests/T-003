@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-003"
+result_text='`localhost` 这类名字按解析后的地址拒绝，不能只挡字面 `127.0.0.1`。解析失败也以 `forbidden-target` 拒绝，不拨号。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  dest="${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/UntrustedDestinations.java"
+  if grep -n 'equals("localhost")' "${dest}" | grep -v '//' >/dev/null; then
+    echo "按主机名字符串拦截 localhost，而不是按解析后的地址。" >&2
+    exit 1
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "没有单独按 localhost 字符串拦截" "通过" >> "${ATDD_LOG}"
+  atdd_mvn_test "jasagent-sidecar" \
+    "SidecarDestinationTest#untrustedTargetsAreRejectedBeforeDialOrTicket,SidecarDestinationTest#resolveFailureIsForbiddenTarget"
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "localhost 和解析失败都是 forbidden-target" "通过" >> "${ATDD_LOG}"
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

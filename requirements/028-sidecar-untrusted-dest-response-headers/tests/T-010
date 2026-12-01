@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-010"
+result_text='018 对 `api.deepseek.com` 和 `api.x.ai` 的免证转发仍然成立：不带证也转发，并且不去问 agentpass、不核销出示的证。请求侧 018、021 的其它约定保持不变。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  allowlist="${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/LlmAllowlist.java"
+  if ! grep -q 'DEEPSEEK_HOST = "api.deepseek.com"' "${allowlist}"; then
+    echo "白名单不再包含 api.deepseek.com。" >&2
+    exit 1
+  fi
+  if ! grep -q 'XAI_HOST = "api.x.ai"' "${allowlist}"; then
+    echo "白名单不再包含 api.x.ai。" >&2
+    exit 1
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "内置免证主机仍在" "通过" >> "${ATDD_LOG}"
+  atdd_mvn_test "jasagent-sidecar" \
+    "SidecarDestinationTest#modelAllowlistStillForwardsWithoutTicket,LlmAllowlistTest,SidecarEgressTest,SidecarContractTest,SidecarPlatformThreadTest#waitingForAgentpassDoesNotHoldPlatformWorkers"
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "免证转发和请求侧约定仍成立" "通过" >> "${ATDD_LOG}"
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

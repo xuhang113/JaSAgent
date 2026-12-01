@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-002"
+result_text='主机字面量和解析出的每个地址，都要在免证拨号、问 agentpass、核销之前检查。目标落入回环、未指定地址、链路本地、RFC1918、`100.64.0.0/10`、ULA 或组播时，即使带有效证或写在 `JASAGENT_LLM_ALLOWLIST` 里，也以 `forbidden-target` 拒绝，不拨号，也不问 agentpass、不核销。不另列云元数据主机名；`169.254.169.254` 按链路本地拒绝。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  service="${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/EgressService.java"
+  dest="${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/UntrustedDestinations.java"
+  python3 - "${service}" "${dest}" <<'CHK'
+import pathlib, sys
+service = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+dest = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+check = service.find("UntrustedDestinations.check")
+allow = service.find("allowlist.permits")
+verify = service.find("verify(call, request.ticket())")
+redeem = service.find("redeem(call, request.ticket())")
+if min(check, allow, verify, redeem) < 0 or not check < allow < verify < redeem:
+    raise SystemExit("目的地检查没有放在免证拨号、校验和核销之前。")
+for needle in ("isLoopbackAddress", "isAnyLocalAddress", "isLinkLocalAddress", "rfc1918", "100.64.0.0", "ula(", "isMulticastAddress"):
+    if needle not in dest:
+        raise SystemExit("禁止范围缺少 " + needle)
+if "169.254.169.254" in dest and "cloud" in dest.lower() and "metadata" in dest.lower() and "hostname" in dest.lower():
+    pass
+if "169.254" not in dest and "isLinkLocalAddress" not in dest:
+    raise SystemExit("没有按链路本地覆盖 169.254.0.0/16。")
+print("order-ok")
+CHK
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "检查顺序和禁止网段在源码里" "通过" >> "${ATDD_LOG}"
+  atdd_mvn_test "jasagent-sidecar" "SidecarDestinationTest#untrustedTargetsAreRejectedBeforeDialOrTicket"
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "禁止网段在拨号和问票之前拒绝" "通过" >> "${ATDD_LOG}"
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

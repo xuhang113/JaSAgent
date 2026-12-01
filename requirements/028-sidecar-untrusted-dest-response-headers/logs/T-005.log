@@ -1,0 +1,4 @@
+cluster-ok
+2026-12-01T13:48:11+0800	T-005	12 个集群名和后缀已写死，且不读 agent 配置	27	通过
+2026-12-01T13:48:13+0800	T-005	模块测试 SidecarDestinationTest#untrustedTargetsAreRejectedBeforeDialOrTicket,SidecarDestinationTest#similarNamesAreNotClusterNames	1842	退出码 0
+2026-12-01T13:48:13+0800	T-005	集群名拒绝，近似名不误伤	1857	通过
