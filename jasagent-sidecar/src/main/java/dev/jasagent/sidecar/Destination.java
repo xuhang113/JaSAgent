@@ -26,6 +26,8 @@ public final class Destination {
     /**
      * 解析调用方给出的绝对地址。只接受 http 和 https。默认端口会从规范形式里去掉，片段丢掉，查询保留。
      * 因此证必须按这个规范形式签发；多一个查询参数就是另一个目标。
+     * Java 不把少于四段的点分地址放进 {@link URI#getHost()}，例如 {@code 127.1}。这种地址仍要收下，
+     * 交给目的地检查，不能在这里收成空。
      *
      * @param raw {@code X-Jasagent-Url} 的原文
      * @return 可以转发的目的地；地址不合法时为空
@@ -55,11 +57,20 @@ public final class Destination {
         if (uri.getUserInfo() != null && !uri.getUserInfo().isEmpty()) {
             return null;
         }
-        String host = HostNames.canonical(uri.getHost());
+        String hostRaw = uri.getHost();
+        int port = uri.getPort();
+        if (hostRaw == null) {
+            HostAndPort recovered = recoverNumericHost(uri.getAuthority());
+            if (recovered == null) {
+                return null;
+            }
+            hostRaw = recovered.host();
+            port = recovered.port();
+        }
+        String host = HostNames.canonical(hostRaw);
         if (host == null) {
             return null;
         }
-        int port = uri.getPort();
         boolean defaultPort = port < 0
                 || ("https".equals(lowerScheme) && port == 443)
                 || ("http".equals(lowerScheme) && port == 80);
@@ -86,6 +97,54 @@ public final class Destination {
             canonical.append('?').append(query);
         }
         return new Destination(canonical.toString(), host);
+    }
+
+    /**
+     * 收回 {@link URI#getHost()} 认不出的主机。只处理没有用户信息和方括号的权限段。
+     * 唯一的冒号必须是数字端口；其它写法仍然不是可用地址。
+     *
+     * @param authority URI 的权限段，可以是空
+     * @return 主机和端口；不能用时为空
+     */
+    private static HostAndPort recoverNumericHost(String authority) {
+        if (authority == null || authority.isEmpty() || authority.indexOf('@') >= 0
+                || authority.indexOf('[') >= 0 || authority.indexOf(']') >= 0) {
+            return null;
+        }
+        String host = authority;
+        int port = -1;
+        int colon = authority.lastIndexOf(':');
+        if (colon >= 0) {
+            if (authority.indexOf(':') != colon) {
+                return null;
+            }
+            String portText = authority.substring(colon + 1);
+            if (portText.isEmpty() || !portText.chars().allMatch(Character::isDigit)) {
+                return null;
+            }
+            try {
+                port = Integer.parseInt(portText);
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+            if (port > 65535) {
+                return null;
+            }
+            host = authority.substring(0, colon);
+        }
+        if (host.isEmpty()) {
+            return null;
+        }
+        return new HostAndPort(host, port);
+    }
+
+    /**
+     * {@link URI#getHost()} 认不出时收回来的主机和端口。
+     *
+     * @param host 还没规范化的主机
+     * @param port 没有写端口时为 -1
+     */
+    private record HostAndPort(String host, int port) {
     }
 
     /**

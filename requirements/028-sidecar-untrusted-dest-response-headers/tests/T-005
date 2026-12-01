@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-005"
+result_text='主机为 `jasagent-mysql`、`jasagent-redis`、`jasagent-gateway`、`jasagent-nacos`、`nacos`、`jasagent-agentpass`、`jasagent-web`、`jasagent-rag`、`jasagent-sidecar`、`jasagent-otel-collector`、`jasagent-prometheus`、`jasagent-grafana`，或带 `.svc` / `.cluster.local` 后缀时，以 `forbidden-target` 拒绝，不拨号，也不问 agentpass。sidecar 不读 agent 的 `JASAGENT_JDBC_URL` 等配置，也不在运行时去读 `jasagent-llm`。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  dest="${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/UntrustedDestinations.java"
+  python3 - "${dest}" "${REPO_ROOT}/jasagent-sidecar/src/main" <<'CHK'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+main = pathlib.Path(sys.argv[2])
+names = [
+    "jasagent-mysql", "jasagent-redis", "jasagent-gateway", "jasagent-nacos", "nacos",
+    "jasagent-agentpass", "jasagent-web", "jasagent-rag", "jasagent-sidecar",
+    "jasagent-otel-collector", "jasagent-prometheus", "jasagent-grafana",
+]
+missing = [n for n in names if f'"{n}"' not in text]
+if missing:
+    raise SystemExit("写死的集群名缺少：" + ",".join(missing))
+if '".svc"' not in text and '".svc."' not in text and "endsWith(\".svc\")" not in text and ".svc" not in text:
+    raise SystemExit("没有 .svc 后缀规则。")
+if ".cluster.local" not in text:
+    raise SystemExit("没有 .cluster.local 后缀规则。")
+needles = ("JASAGENT_JDBC_URL", "JASAGENT_REDIS_HOST", "JASAGENT_NACOS_SERVER_ADDR", "dev.jasagent.llm", "jasagent-llm")
+hits = []
+for path in main.rglob("*"):
+    if not path.is_file():
+        continue
+    body = path.read_text(encoding="utf-8", errors="replace")
+    for needle in needles:
+        if needle in body:
+            hits.append(f"{path}:{needle}")
+if hits:
+    raise SystemExit("sidecar 读了 agent 配置或大模型模块：\n" + "\n".join(hits))
+print("cluster-ok")
+CHK
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "12 个集群名和后缀已写死，且不读 agent 配置" "通过" >> "${ATDD_LOG}"
+  atdd_mvn_test "jasagent-sidecar" \
+    "SidecarDestinationTest#untrustedTargetsAreRejectedBeforeDialOrTicket,SidecarDestinationTest#similarNamesAreNotClusterNames"
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "集群名拒绝，近似名不误伤" "通过" >> "${ATDD_LOG}"
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

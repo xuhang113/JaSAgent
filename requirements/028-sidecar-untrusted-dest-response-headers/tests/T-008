@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-008"
+result_text='转发成功时，上游响应头按请求侧 `UpstreamHeaders` 已有名单去掉 `Connection`、`Keep-Alive`、`Proxy-Authenticate`、`Proxy-Authorization`、`Proxy-Connection`、`TE`、`Trailer`、`Transfer-Encoding`、`Upgrade`、`Host`、`Content-Length`、`Expect`，再去掉 `Set-Cookie` 和 `x-jasagent-*`，其余原样抄回调用方。至少 `Location`、`Mcp-Session-Id`、`MCP-Protocol-Version`、`ETag`、`Link` 要在。值里有 CR/LF 的头丢掉。sidecar 仍然不跟随重定向，不整包缓冲，等待和抄写时不占 Tomcat 平台工作线程。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  headers="${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/UpstreamHeaders.java"
+  client="${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/JdkUpstreamClient.java"
+  python3 - "${headers}" "${client}" "${REPO_ROOT}/jasagent-sidecar/src/main" <<'CHK'
+import pathlib, sys
+headers = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+client = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+main = pathlib.Path(sys.argv[3])
+for name in ("Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "Proxy-Connection",
+             "TE", "Trailer", "Transfer-Encoding", "Upgrade", "Host", "Content-Length", "Expect",
+             "Set-Cookie"):
+    if name.lower() not in headers.lower() and f'"{name}"' not in headers and f'"{name.lower()}"' not in headers.lower():
+        raise SystemExit("响应头过滤缺少 " + name)
+if "x-jasagent" not in headers.lower():
+    raise SystemExit("没有去掉 x-jasagent-*。")
+if "\\r" not in headers and "\\n" not in headers and "CR" not in headers:
+    raise SystemExit("没有丢掉含 CR/LF 的头值。")
+if "不跟随重定向" not in client and "Redirect.NEVER" not in client:
+    raise SystemExit("上游客户端没有保持不跟随重定向。")
+for path in main.rglob("*.java"):
+    body = path.read_text(encoding="utf-8")
+    if "readAllBytes" in body or "ofByteArray" in body:
+        raise SystemExit(f"{path} 仍在整包读取正文。")
+print("headers-ok")
+CHK
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "过滤名单、不跟随重定向、不整包缓冲" "通过" >> "${ATDD_LOG}"
+  atdd_mvn_test "jasagent-sidecar" \
+    "SidecarDestinationTest#responseHeadersAreFilteredAndRequestHeadersStay,SidecarDestinationTest#safeResponseHeadersAreCopiedToTheCaller,SidecarDestinationTest#wireCopiesHeadersFromThePinnedAddress,SidecarPlatformThreadTest#waitingForAgentpassDoesNotHoldPlatformWorkers,SidecarPlatformThreadTest#waitingForUpstreamHeadersDoesNotHoldPlatformWorkers,SidecarPlatformThreadTest#longStreamsExceedPlatformWorkers"
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "安全头抄回，等待和抄写不占平台线程" "通过" >> "${ATDD_LOG}"
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

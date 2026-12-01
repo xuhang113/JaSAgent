@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-001"
+result_text='不受信任目的地的拒绝原因码是 `forbidden-target`，HTTP 状态是 403。地址写错或带了用户信息时仍是 `bad-target`，状态仍是 400，两条不得混用。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  reasons="${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/EgressReasons.java"
+  if ! grep -q 'FORBIDDEN_TARGET = "forbidden-target"' "${reasons}"; then
+    echo "没有 forbidden-target 原因码。" >&2
+    exit 1
+  fi
+  if ! grep -q 'BAD_TARGET = "bad-target"' "${reasons}"; then
+    echo "没有保留 bad-target 原因码。" >&2
+    exit 1
+  fi
+  if ! grep -q 'FORBIDDEN_TARGET.equals(reason)' "${reasons}" || ! grep -q 'return 403' "${reasons}"; then
+    echo "forbidden-target 没有固定为 403。" >&2
+    exit 1
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "原因码和状态在源码里分开" "通过" >> "${ATDD_LOG}"
+  atdd_mvn_test "jasagent-sidecar" \
+    "SidecarDestinationTest#badTargetStaysDistinctFromForbiddenTarget,SidecarDestinationTest#mappedLiteralsReachTheDestinationCheck"
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "403 与 400 没有混用" "通过" >> "${ATDD_LOG}"
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

@@ -1,0 +1,4 @@
+headers-ok
+2026-12-01T13:48:18+0800	T-008	过滤名单、不跟随重定向、不整包缓冲	27	通过
+2026-12-01T13:48:22+0800	T-008	模块测试 SidecarDestinationTest#responseHeadersAreFilteredAndRequestHeadersStay,SidecarDestinationTest#safeResponseHeadersAreCopiedToTheCaller,SidecarDestinationTest#wireCopiesHeadersFromThePinnedAddress,SidecarPlatformThreadTest#waitingForAgentpassDoesNotHoldPlatformWorkers,SidecarPlatformThreadTest#waitingForUpstreamHeadersDoesNotHoldPlatformWorkers,SidecarPlatformThreadTest#longStreamsExceedPlatformWorkers	4778	退出码 0
+2026-12-01T13:48:22+0800	T-008	安全头抄回，等待和抄写不占平台线程	4792	通过

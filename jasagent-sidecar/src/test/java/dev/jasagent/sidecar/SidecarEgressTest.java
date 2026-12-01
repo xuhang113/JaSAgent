@@ -16,6 +16,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
@@ -56,7 +57,7 @@ class SidecarEgressTest {
     void setUp() {
         upstream = new RecordingUpstream();
         office = new ScriptedOffice();
-        EgressService service = new EgressService(LlmAllowlist.parse(""), office, upstream);
+        EgressService service = new EgressService(LlmAllowlist.parse(""), office, upstream, TestNameResolver.defaults());
         mvc = MockMvcBuilders.standaloneSetup(new EgressController(service), new HealthController()).build();
     }
 
@@ -122,6 +123,7 @@ class SidecarEgressTest {
         assertEquals(0, office.verifies);
         assertEquals(0, office.redeems);
         assertEquals("api.x.ai", upstream.lastUri.getHost());
+        assertEquals("203.0.113.10", upstream.lastAddresses.get(0).getHostAddress());
         assertFalse(headerNamed(upstream.lastHeaders, EgressHeaders.TICKET));
     }
 
@@ -130,7 +132,7 @@ class SidecarEgressTest {
      */
     @Test
     void extraAllowlistHostWithoutTicketIsForwarded() throws Exception {
-        EgressService service = new EgressService(LlmAllowlist.parse("hooks.example.com"), new ScriptedOffice(), upstream);
+        EgressService service = new EgressService(LlmAllowlist.parse("hooks.example.com"), new ScriptedOffice(), upstream, TestNameResolver.defaults());
         byte[] payload = "ping".getBytes(StandardCharsets.UTF_8);
         try (EgressExchange outcome = service.forward(new ForwardRequest("POST", "https://hooks.example.com/hook",
                 Map.of(), "", "", "", "", "", ""), new ByteArrayInputStream(payload), payload.length)) {
@@ -374,6 +376,7 @@ class SidecarEgressTest {
     private static final class RecordingUpstream implements UpstreamClient {
         private int calls;
         private URI lastUri;
+        private List<InetAddress> lastAddresses = List.of();
         private Map<String, List<String>> lastHeaders = Map.of();
         private byte[] lastBody = new byte[0];
 
@@ -382,15 +385,18 @@ class SidecarEgressTest {
          *
          * @param method 方法
          * @param uri 规范地址
+         * @param addresses 已经检查过的地址
          * @param headers 过滤后的头
          * @param body 正文流
          * @param contentLength 声明的长度
          * @return 200 和 {@code llm-ok}
          */
         @Override
-        public UpstreamResponse exchange(String method, URI uri, Map<String, List<String>> headers, InputStream body, long contentLength) {
+        public UpstreamResponse exchange(String method, URI uri, List<InetAddress> addresses, Map<String, List<String>> headers,
+                                          InputStream body, long contentLength) {
             calls++;
             lastUri = uri;
+            lastAddresses = addresses == null ? List.of() : List.copyOf(addresses);
             lastHeaders = headers == null ? Map.of() : headers;
             lastBody = read(body);
             return UpstreamResponse.reached(200, "text/plain;charset=UTF-8",
