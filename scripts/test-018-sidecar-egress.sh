@@ -139,7 +139,7 @@ if ! command -v mvn >/dev/null 2>&1; then
 fi
 mvn -pl jasagent-sidecar,jasagent-llm,jasagent-app,jasagent-mcp,jasagent-plugin -am test \
   -Dsurefire.failIfNoSpecifiedTests=false \
-  -Dtest=SidecarEgressTest,SidecarHealthTest,SidecarContractTest,SidecarStreamTest,TicketWireTest,LlmAllowlistTest,LlmRouterTest,StreamingThinkingTest,ReasoningTextTest,ToolCallTextTest,EgressRouteTest,SidecarLlmTransportTest,LeavingClusterHttpTest,SessionModelCatalogTest,ReachableAddressTest,NacosRegistrationTest,NacosClientNamingTest,DefaultPortTest,HttpMcpSessionEgressTest,HttpLinkFetcherEgressTest,McpClientTest,PluginToolTest
+  -Dtest=SidecarEgressTest,SidecarHealthTest,SidecarContractTest,SidecarStreamTest,SidecarDestinationTest,TicketWireTest,LlmAllowlistTest,LlmRouterTest,StreamingThinkingTest,ReasoningTextTest,ToolCallTextTest,EgressRouteTest,SidecarLlmTransportTest,LeavingClusterHttpTest,SessionModelCatalogTest,ReachableAddressTest,NacosRegistrationTest,NacosClientNamingTest,DefaultPortTest,HttpMcpSessionEgressTest,HttpLinkFetcherEgressTest,McpClientTest,PluginToolTest
 pass "模块测试"
 
 printf '018 TEST PASSED\n'

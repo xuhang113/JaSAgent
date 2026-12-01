@@ -19,6 +19,8 @@ import java.util.concurrent.ExecutionException;
  * 用 JDK HTTP 客户端调用已有 agentpass 的校验和核销接口。
  * 不跟随重定向，避免证明文被转到别的主机。网络失败、超时或正文无法解析时返回不可达，调用方不转发。
  * 日志只记异常类型，不记异常消息，因为消息里可能带上请求体。
+ * 这条自调用不经过 {@code /v1/forward} 的目的地检查。集群地址
+ * {@code http://jasagent-agentpass.jasagent.svc.cluster.local:18741} 必须仍能拨通。
  */
 public final class HttpTicketOffice implements TicketOffice, AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(HttpTicketOffice.class);

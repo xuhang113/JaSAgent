@@ -1,0 +1,6 @@
+# sidecar 拒绝不受信任目的地并抄回响应头
+
+- 日期：2026-12-01（Asia/Shanghai）
+- 做了什么：`/v1/forward` 在免证拨号、向 agentpass 校验和核销之前检查目的主机，以及这一次解析出的每一个地址。命中回环、未指定地址、链路本地、RFC1918、CGNAT `100.64.0.0/10`、ULA、组播，或解析失败时，用新原因 `forbidden-target` 拒绝，HTTP 403，不拨号，也不问 agentpass、不核销。`bad-target` 仍是 400，只表示地址不是可用的 http 或 https 绝对地址，或带了用户信息。IPv4 映射的 IPv6 按嵌入的 IPv4 归类，`::ffff:127.0.0.1` 这类字面量先通过主机解析，再进入目的地检查，不会在解析阶段变成 `bad-target`。写死的集群服务名以及 `.svc`、`.cluster.local` 后缀同样拒绝。sidecar 不读 agent 进程的数据库、缓存或注册中心配置，也不在运行时读取其它模块。连接只打到已经检查过的地址，不再按 URI 重新解析；一次解析里只要混有禁止地址，整次请求都不拨号。这条规则只用于 `/v1/forward` 的上游。sidecar 自己访问 agentpass 仍允许，包括 `http://jasagent-agentpass.jasagent.svc.cluster.local:18741`。上游响应里的安全头原样抄回，至少包括 Location、Mcp-Session-Id、MCP-Protocol-Version、ETag 和 Link。逐跳头、Set-Cookie、`x-jasagent-*`，以及值里含回车或换行的头丢掉。仍不跟随重定向，不把整段正文收进内存，等待 agentpass、等待上游和抄写响应都不占用 Tomcat 平台工作线程。请求侧的头过滤保持原样。`api.deepseek.com` 和 `api.x.ai` 仍不带证转发，也不做校验或核销。
+- 涉及模块：jasagent-sidecar、scripts。不改 jasagent-app、jasagent-llm、jasagent-plugin、jasagent-mcp、jasagent-gateway、jasagent-web、jasagent-agentpass，不改运行时执行模型，不改 deploy/k8s，不改 `scripts/k8s/probe-egress.sh`。
+- 怎么验证：`bash scripts/test-028-sidecar-untrusted-dest-response-headers.sh`，以及 `bash scripts/test-021-sidecar-egress-threads.sh`。前者覆盖仓库里能核对的验收第 1 到第 12 条，包括映射字面量、混合解析不拨号、集群名、agentpass 自调用、响应头和免证名单。后者继续核对等待和抄写不占用平台线程。第 13 到第 16 条留给部署，本记录不代替 ATDD，也不写 deploy.md。

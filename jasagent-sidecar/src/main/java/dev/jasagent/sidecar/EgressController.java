@@ -26,7 +26,8 @@ import java.util.Map;
  * 出站转发的 HTTP 入口。agent 把要访问的绝对地址放在 {@code X-Jasagent-Url}，
  * 把一次性证放在 {@code X-Jasagent-Ticket}。本控制器不记录头和正文。
  * 容器线程只负责把请求交给虚拟线程就返回。等待 agentpass、等待上游和抄写响应都在虚拟线程上，
- * 不占用 Tomcat 平台工作线程。时钟和只读工具不应调用这条路径。
+ * 不占用 Tomcat 平台工作线程。转发成功时把安全的上游响应头一并抄回。
+ * 时钟和只读工具不应调用这条路径。
  */
 @RestController
 public class EgressController {
@@ -58,7 +59,7 @@ public class EgressController {
     /**
      * 接收 {@code /v1/forward} 并按同一方法转发。容器线程启动异步后立即返回，
      * 票据校验、上游等待和按块抄写都在 {@link #EGRESS_THREAD} 虚拟线程上完成。
-     * 拒绝时返回短 JSON；转发时把上游状态和正文按块写回。响应不缓存。
+     * 拒绝时返回短 JSON；转发时把上游状态、安全的响应头和正文按块写回。响应不缓存。
      *
      * @param request 当前 HTTP 请求，含目的地址、证明文和正文流
      * @param response 写回给 agent 的响应，正文按块刷出
@@ -123,7 +124,10 @@ public class EgressController {
             try (EgressExchange outcome = egress.forward(forward, request.getInputStream(), request.getContentLengthLong())) {
                 if (!response.isCommitted()) {
                     response.setStatus(outcome.status());
-                    response.setContentType(media(outcome.contentType()).toString());
+                    writeHeaders(response, outcome.headers());
+                    if (!hasContentType(outcome.headers())) {
+                        response.setContentType(media(outcome.contentType()).toString());
+                    }
                 }
                 new EgressResponsePump(response, outcome.body()).copy();
             }
@@ -169,6 +173,56 @@ public class EgressController {
         } catch (IllegalStateException ex) {
             // 容器已经结束这次异步，或调用方已经断开。
         }
+    }
+
+    /**
+     * 把已经过滤的上游响应头抄回调用方。同一个名字有多个值时按原顺序逐个加上。
+     * 这里不再做逐跳判断，过滤发生在 {@link UpstreamHeaders#inbound}。
+     *
+     * @param response 写回调用方的响应
+     * @param headers 可以抄回的头，可以是空
+     */
+    private static void writeHeaders(HttpServletResponse response, Map<String, List<String>> headers) {
+        if (headers == null || headers.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+            String name = entry.getKey();
+            List<String> values = entry.getValue();
+            if (name == null || name.isBlank() || values == null || values.isEmpty()) {
+                continue;
+            }
+            boolean first = true;
+            for (String value : values) {
+                if (value == null) {
+                    continue;
+                }
+                if (first) {
+                    response.setHeader(name, value);
+                    first = false;
+                } else {
+                    response.addHeader(name, value);
+                }
+            }
+        }
+    }
+
+    /**
+     * 判断抄回的头里是否已经有 Content-Type。有的话就保持原样，不再用解析后的类型覆盖。
+     *
+     * @param headers 可以抄回的头
+     * @return 已经带了内容类型时为真
+     */
+    private static boolean hasContentType(Map<String, List<String>> headers) {
+        if (headers == null) {
+            return false;
+        }
+        for (String name : headers.keySet()) {
+            if (name != null && name.equalsIgnoreCase("content-type")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 用真实端口核对 {@code /v1/forward} 会边收边发。整包缓冲时，对端在看到第一块之前不会放行下一块，用例会超时。
- * 不连接 18741，也不占用网关和 agent 的端口。
+ * 上游绑在文档地址上，免证名单不写入回环。不连接 18741，也不占用网关和 agent 的端口。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "server.address=127.0.0.1",
@@ -35,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "jasagent.sidecar.agentpass-base-url=http://127.0.0.1:9",
         "jasagent.sidecar.agentpass-timeout-millis=200",
         "jasagent.sidecar.upstream-timeout-millis=5000",
-        "jasagent.sidecar.llm-allowlist=127.0.0.1"
+        "jasagent.sidecar.llm-allowlist=192.0.2.10"
 })
 class SidecarStreamTest {
     /**
@@ -59,7 +59,7 @@ class SidecarStreamTest {
         int upstreamPort = upstream.getAddress().getPort();
         assertFalse(RESERVED.contains(upstreamPort));
         try {
-            String target = "http://127.0.0.1:" + upstreamPort + "/stream";
+            String target = "http://" + StandInAddresses.HOST + ":" + upstreamPort + "/stream";
             HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + EgressPaths.FORWARD))
                     .version(HttpClient.Version.HTTP_1_1)
                     .timeout(Duration.ofSeconds(8))
@@ -112,12 +112,13 @@ class SidecarStreamTest {
     }
 
     /**
-     * 在回环地址上开一个临时端口。线程是守护线程，测试结束不会被它拖住。
+     * 在文档地址上开一个临时端口。线程是守护线程，测试结束不会被它拖住。
      *
      * @return 尚未启动的服务器
      */
-    private static HttpServer server() throws java.io.IOException {
-        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    private static HttpServer server() throws Exception {
+        StandInAddresses.ensure();
+        HttpServer server = HttpServer.create(new InetSocketAddress(StandInAddresses.HOST, 0), 0);
         ExecutorService pool = Executors.newCachedThreadPool(runnable -> {
             Thread thread = new Thread(runnable, "sidecar-stream-upstream");
             thread.setDaemon(true);

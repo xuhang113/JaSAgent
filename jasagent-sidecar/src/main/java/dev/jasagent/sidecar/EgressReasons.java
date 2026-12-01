@@ -6,8 +6,15 @@ package dev.jasagent.sidecar;
 public final class EgressReasons {
     /**
      * 目的地址不是可用的 http 或 https 绝对地址，或者带了用户信息，无法判断主机。
+     * 主机能解析、但地址不受信任时不用这个原因，那是 {@link #FORBIDDEN_TARGET}。
      */
     public static final String BAD_TARGET = "bad-target";
+    /**
+     * 目的主机或解析出的地址不受信任。包括回环、未指定地址、链路本地、RFC1918、
+     * CGNAT {@code 100.64.0.0/10}、ULA、组播，以及写死的集群服务名和 {@code .svc}、
+     * {@code .cluster.local} 后缀。解析失败也用这个原因。HTTP 状态是 403。
+     */
+    public static final String FORBIDDEN_TARGET = "forbidden-target";
     /**
      * 方法不是 sidecar 愿意转发的那几种。TRACE 会把请求头回显给上游，所以也不转发。
      */
@@ -65,6 +72,7 @@ public final class EgressReasons {
 
     /**
      * 把原因码映射成 HTTP 状态。认不出证用 401，认得但不能用用 403，地址或方法本身不合法用 400 或 405。
+     * {@link #FORBIDDEN_TARGET} 固定是 403，不能落成 {@link #BAD_TARGET} 的 400。
      *
      * @param reason {@link EgressReasons} 里的原因码
      * @return 写给调用方的状态码；未知原因按 403，避免把没核对清楚的请求说成成功
@@ -72,6 +80,9 @@ public final class EgressReasons {
     public static int status(String reason) {
         if (BAD_TARGET.equals(reason)) {
             return 400;
+        }
+        if (FORBIDDEN_TARGET.equals(reason)) {
+            return 403;
         }
         if (METHOD_NOT_ALLOWED.equals(reason)) {
             return 405;

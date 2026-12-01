@@ -7,6 +7,7 @@ import java.util.Locale;
 /**
  * 把调用方给的主机收成可以比较的小写主机名。比较时只认完整主机，不认后缀或通配符，
  * 因此 {@code evil.api.deepseek.com} 和 {@code api.deepseek.com.evil.com} 都不会命中 {@code api.deepseek.com}。
+ * IPv4 映射的 IPv6 字面量带点号，这里仍然收下，好让目的地检查按嵌入的 IPv4 处理。
  */
 final class HostNames {
     /**
@@ -88,7 +89,11 @@ final class HostNames {
     }
 
     /**
-     * 判断主机是不是只含 DNS 标签或 IPv6 十六进制。不接受空标签、星号和百分号。
+     * 判断主机是不是只含 DNS 标签，或 IPv6 字面量。
+     * IPv4 映射地址的尾巴是点分十进制，例如 {@code ::ffff:127.0.0.1}。这种字面量必须在这里通过，
+     * 否则 {@link Destination#parse(String)} 会把它收成空，转发入口只能回 {@code bad-target}（400）。
+     * 网段判断留在目的地检查里，命中后用 {@code forbidden-target}（403）。
+     * 不接受空标签、星号和百分号。
      *
      * @param host 已经去掉空白和末尾点的小写主机
      * @return 可以放进名单或拿去比较时为真
@@ -100,7 +105,7 @@ final class HostNames {
         if (host.indexOf(':') >= 0) {
             for (int i = 0; i < host.length(); i++) {
                 char ch = host.charAt(i);
-                boolean hex = (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || ch == ':';
+                boolean hex = (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || ch == ':' || ch == '.';
                 if (!hex) {
                     return false;
                 }

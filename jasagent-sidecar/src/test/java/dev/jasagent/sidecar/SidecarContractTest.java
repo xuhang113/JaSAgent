@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -65,6 +66,31 @@ class SidecarContractTest {
                 String text = Files.readString(path);
                 assertFalse(text.contains("readAllBytes"), path.toString());
                 assertFalse(text.contains("ofByteArray"), path.toString());
+            }
+        }
+    }
+
+    /**
+     * sidecar 不读 agent 进程的库、缓存和注册中心配置，也不引用大模型模块。
+     */
+    @Test
+    void sidecarDoesNotReadAgentRuntimeConfig() throws Exception {
+        Path root = Path.of("src/main");
+        if (!Files.exists(root)) {
+            root = Path.of("jasagent-sidecar/src/main");
+        }
+        List<String> banned = List.of(
+                "JASAGENT_JDBC_URL",
+                "JASAGENT_REDIS_HOST",
+                "JASAGENT_NACOS_SERVER_ADDR",
+                "dev.jasagent.llm",
+                "jasagent-llm");
+        try (Stream<Path> walk = Files.walk(root)) {
+            for (Path path : walk.filter(Files::isRegularFile).toList()) {
+                String text = Files.readString(path);
+                for (String needle : banned) {
+                    assertFalse(text.contains(needle), path + " " + needle);
+                }
             }
         }
     }

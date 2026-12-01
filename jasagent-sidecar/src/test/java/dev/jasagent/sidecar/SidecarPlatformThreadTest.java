@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * 用真实 Tomcat 核对 {@code /v1/forward} 在等待和抄写时不占用操作系统上的平台工作线程。
  * 平台线程数由 {@code jasagent.sidecar.tomcat-platform-workers} 固定，{@code server.tomcat.threads.max} 故意留得更高。
+ * 上游绑在文档地址上，免证名单不写入回环。通行证替身仍在回环，那条自调用不走目的地检查。
  * 不连接 18741，也不占用网关和 agent 的端口。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
@@ -50,7 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "jasagent.sidecar.tomcat-platform-workers=2",
         "jasagent.sidecar.agentpass-timeout-millis=4000",
         "jasagent.sidecar.upstream-timeout-millis=8000",
-        "jasagent.sidecar.llm-allowlist=127.0.0.1"
+        "jasagent.sidecar.llm-allowlist=192.0.2.10"
 })
 class SidecarPlatformThreadTest {
     /**
@@ -104,13 +105,13 @@ class SidecarPlatformThreadTest {
     private static final AtomicReference<CountDownLatch> releaseThird = new AtomicReference<>(new CountDownLatch(1));
 
     /**
-     * 本机临时上游。只在测试进程里监听，不占用约定端口。
+     * 本机临时上游。绑在文档地址上，不占用约定端口，也不把回环放进免证名单。
      */
-    private static final HttpServer upstream = server();
+    private static final HttpServer upstream = server(StandInAddresses.HOST);
     /**
      * 本机临时通行证。只返回固定的无效报告，不保存证明文。
      */
-    private static final HttpServer pass = server();
+    private static final HttpServer pass = server("127.0.0.1");
 
     static {
         upstream.createContext("/slow", SidecarPlatformThreadTest::slow);
@@ -241,7 +242,7 @@ class SidecarPlatformThreadTest {
                     HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + EgressPaths.FORWARD))
                             .version(HttpClient.Version.HTTP_1_1)
                             .timeout(Duration.ofSeconds(6))
-                            .header(EgressHeaders.URL, "http://localhost/hook")
+                            .header(EgressHeaders.URL, "http://203.0.113.10/hook")
                             .header(EgressHeaders.TICKET, "sample-ticket")
                             .POST(HttpRequest.BodyPublishers.ofString("ping"))
                             .build(),
@@ -269,7 +270,7 @@ class SidecarPlatformThreadTest {
         headersRelease.set(new CountDownLatch(1));
         try (HttpClient client = client(); ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             Future<HttpResponse<String>> future = pool.submit(() -> client.send(
-                    forward("http://127.0.0.1:" + upstream.getAddress().getPort() + "/hold")
+                    forward("http://" + StandInAddresses.HOST + ":" + upstream.getAddress().getPort() + "/hold")
                             .timeout(Duration.ofSeconds(6))
                             .build(),
                     HttpResponse.BodyHandlers.ofString()));
@@ -348,7 +349,7 @@ class SidecarPlatformThreadTest {
      * @return 本机临时端口上的 {@code /slow}
      */
     private static String slowUrl() {
-        return "http://127.0.0.1:" + upstream.getAddress().getPort() + "/slow";
+        return "http://" + StandInAddresses.HOST + ":" + upstream.getAddress().getPort() + "/slow";
     }
 
     /**
@@ -357,7 +358,7 @@ class SidecarPlatformThreadTest {
      * @return 本机临时端口上的 {@code /fast}
      */
     private static String fastUrl() {
-        return "http://127.0.0.1:" + upstream.getAddress().getPort() + "/fast";
+        return "http://" + StandInAddresses.HOST + ":" + upstream.getAddress().getPort() + "/fast";
     }
 
     /**
@@ -429,16 +430,21 @@ class SidecarPlatformThreadTest {
     }
 
     /**
-     * 在回环地址上开一个临时端口，处理线程用虚拟线程，避免把上游的等待算进平台线程。
+     * 在给定地址上开一个临时端口。上游用文档地址，通行证替身仍用回环。
+     * 处理线程用虚拟线程，避免把上游的等待算进平台线程。
      *
+     * @param host 绑定地址
      * @return 尚未启动的服务器
      */
-    private static HttpServer server() {
+    private static HttpServer server(String host) {
         try {
-            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            if (StandInAddresses.HOST.equals(host)) {
+                StandInAddresses.ensure();
+            }
+            HttpServer server = HttpServer.create(new InetSocketAddress(host, 0), 0);
             server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
             return server;
-        } catch (java.io.IOException ex) {
+        } catch (Exception ex) {
             throw new IllegalStateException(ex);
         }
     }

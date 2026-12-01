@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -41,7 +42,7 @@ class TicketWireTest {
         AtomicReference<byte[]> seen = new AtomicReference<>();
         AtomicReference<String> authorization = new AtomicReference<>();
         AtomicReference<String> ticketHeader = new AtomicReference<>();
-        HttpServer upstream = server();
+        HttpServer upstream = server(StandInAddresses.HOST);
         upstream.createContext("/hook", exchange -> {
             seen.set(exchange.getRequestBody().readAllBytes());
             hits.incrementAndGet();
@@ -58,7 +59,7 @@ class TicketWireTest {
         AtomicReference<String> verifyTarget = new AtomicReference<>();
         AtomicReference<String> verifyLine = new AtomicReference<>();
         AtomicReference<String> redeemLine = new AtomicReference<>();
-        HttpServer pass = server();
+        HttpServer pass = server("127.0.0.1");
         pass.createContext(EgressPaths.VERIFY, exchange -> {
             verifyLine.set(exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath());
             assertNull(exchange.getRequestURI().getQuery());
@@ -82,10 +83,10 @@ class TicketWireTest {
             pass.start();
             assertEphemeral(upstream.getAddress().getPort());
             assertEphemeral(pass.getAddress().getPort());
-            String url = "http://127.0.0.1:" + upstream.getAddress().getPort() + "/hook";
+            String url = "http://" + StandInAddresses.HOST + ":" + upstream.getAddress().getPort() + "/hook";
             try (HttpTicketOffice office = new HttpTicketOffice("http://127.0.0.1:" + pass.getAddress().getPort(), 2000);
                  JdkUpstreamClient client = new JdkUpstreamClient(2000)) {
-                EgressService service = new EgressService(LlmAllowlist.parse(""), office, client);
+                EgressService service = new EgressService(LlmAllowlist.parse(""), office, client, SystemNameResolver.INSTANCE);
                 byte[] payload = "{\"a\":1}".getBytes(StandardCharsets.UTF_8);
                 ForwardRequest request = new ForwardRequest("POST", url, Map.of(
                         "Authorization", List.of("Bearer test-token"),
@@ -123,7 +124,7 @@ class TicketWireTest {
     @Test
     void redirectIsReturnedAndNotFollowed() throws Exception {
         AtomicInteger hits = new AtomicInteger();
-        HttpServer upstream = server();
+        HttpServer upstream = server(StandInAddresses.HOST);
         upstream.createContext("/go", exchange -> {
             hits.incrementAndGet();
             exchange.getRequestBody().readAllBytes();
@@ -134,11 +135,14 @@ class TicketWireTest {
         try {
             upstream.start();
             assertEphemeral(upstream.getAddress().getPort());
-            URI uri = URI.create("http://127.0.0.1:" + upstream.getAddress().getPort() + "/go");
+            int port = upstream.getAddress().getPort();
+            URI uri = URI.create("http://example.com:" + port + "/go");
             try (JdkUpstreamClient client = new JdkUpstreamClient(2000)) {
-                try (UpstreamResponse response = client.exchange("GET", uri, Map.of(), null, 0)) {
+                try (UpstreamResponse response = client.exchange("GET", uri,
+                        List.of(InetAddress.getByName(StandInAddresses.HOST)), Map.of(), null, 0)) {
                     assertTrue(response.reached());
                     assertEquals(302, response.status());
+                    assertEquals("http://example.com/secret", response.headers().get("Location").get(0));
                 }
                 assertEquals(1, hits.get());
             }
@@ -148,12 +152,17 @@ class TicketWireTest {
     }
 
     /**
-     * 在回环地址上开一个临时端口，线程设成守护线程，避免测试结束后还占着进程。
+     * 在给定地址上开一个临时端口。上游用文档地址，通行证替身仍用回环。
+     * 线程设成守护线程，避免测试结束后还占着进程。
      *
+     * @param host 绑定地址
      * @return 尚未启动的服务器
      */
-    private static HttpServer server() throws Exception {
-        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    private static HttpServer server(String host) throws Exception {
+        if (StandInAddresses.HOST.equals(host)) {
+            StandInAddresses.ensure();
+        }
+        HttpServer server = HttpServer.create(new InetSocketAddress(host, 0), 0);
         ExecutorService pool = Executors.newCachedThreadPool(runnable -> {
             Thread thread = new Thread(runnable, "sidecar-test-http");
             thread.setDaemon(true);

@@ -9,6 +9,8 @@ set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${repo}"
 
+# 测试用的公网文档地址。不是回环，也不是私网，可以放进免证名单。
+stand_in=192.0.2.10
 # 验收故意压低的操作系统平台工作线程数。
 platform_cap=2
 # 同时进行的长流式转发。必须多于平台线程。
@@ -18,7 +20,7 @@ tomcat_max=64
 # 上游两块之间的停顿秒数。首块必须在这段结束前到达。
 hold_seconds=4
 # 允许的改动路径。其余路径出现即失败。
-allowed_re='^(jasagent-sidecar/|scripts/test-021-sidecar-egress-threads\.sh$|changelog/2026-11-18-sidecar-egress-threads\.md$)'
+allowed_re='^(jasagent-sidecar/|scripts/test-021-sidecar-egress-threads\.sh$|scripts/test-018-sidecar-egress\.sh$|scripts/test-028-sidecar-untrusted-dest-response-headers\.sh$|changelog/2026-11-18-sidecar-egress-threads\.md$|changelog/2026-12-01-sidecar-untrusted-dest-response-headers\.md$)'
 
 # 打印一条验收项。
 section() {
@@ -48,9 +50,18 @@ assert_comments() {
   done < "${file}"
 }
 
-# 选出一个本机空闲端口。
+# 本机没有文档地址时，在回环别名上加上。已经能绑定就不再配置。
+ensure_stand_in() {
+  if python3 -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1], 0)); s.close()' "${stand_in}" 2>/dev/null; then
+    return 0
+  fi
+  sudo -n ifconfig lo:0 "${stand_in}" netmask 255.255.255.255 up >/dev/null
+}
+
+# 选出一个本机空闲端口。不给地址时用回环，给地址时在那个地址上挑。
 free_port() {
-  python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'
+  local host="${1:-127.0.0.1}"
+  python3 -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1], 0)); print(s.getsockname()[1]); s.close()' "${host}"
 }
 
 # 统计一个进程的操作系统任务数。虚拟线程不会各占一条。
@@ -244,7 +255,7 @@ if ! command -v mvn >/dev/null 2>&1; then
   exit 1
 fi
 mvn -pl jasagent-sidecar -am test -Dsurefire.failIfNoSpecifiedTests=false \
-  -Dtest=SidecarEgressTest,SidecarHealthTest,SidecarContractTest,SidecarStreamTest,TicketWireTest,LlmAllowlistTest,SidecarPlatformThreadTest
+  -Dtest=SidecarEgressTest,SidecarHealthTest,SidecarContractTest,SidecarStreamTest,SidecarDestinationTest,TicketWireTest,LlmAllowlistTest,SidecarPlatformThreadTest
 pass "模块测试"
 
 section "1-4 独立进程的平台线程"
@@ -276,15 +287,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
-up_port="$(free_port)"
+ensure_stand_in
+up_port="$(free_port "${stand_in}")"
 side_port="$(free_port)"
-python3 - "${up_port}" "${hold_seconds}" << 'PY' &
+python3 - "${up_port}" "${hold_seconds}" "${stand_in}" << 'PY' &
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 port = int(sys.argv[1])
 hold = float(sys.argv[2])
+host = sys.argv[3]
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -333,7 +346,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         return
 
-ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+ThreadingHTTPServer((host, port), Handler).serve_forever()
 PY
 up_pid=$!
 
@@ -344,8 +357,8 @@ java -Djdk.tracePinnedThreads=full -jar "${jar}" \
   --server.tomcat.threads.max="${tomcat_max}" \
   --spring.threads.virtual.enabled=false \
   --jasagent.sidecar.tomcat-platform-workers="${platform_cap}" \
-  --jasagent.sidecar.llm-allowlist=127.0.0.1 \
-  --jasagent.sidecar.agentpass-base-url="http://127.0.0.1:${up_port}" \
+  --jasagent.sidecar.llm-allowlist="${stand_in}" \
+  --jasagent.sidecar.agentpass-base-url="http://${stand_in}:${up_port}" \
   --jasagent.sidecar.agentpass-timeout-millis=8000 \
   --jasagent.sidecar.upstream-timeout-millis=20000 \
   > "${work}/sidecar.log" 2>&1 &
@@ -368,7 +381,7 @@ if (( tomcat_max <= streams || streams <= platform_cap )); then
 fi
 
 curl -sf --max-time 3 -X POST "${base}/v1/forward" \
-  -H "X-Jasagent-Url: http://127.0.0.1:${up_port}/fast" \
+  -H "X-Jasagent-Url: http://${stand_in}:${up_port}/fast" \
   -H 'Content-Type: text/plain' \
   --data 'ping' >/dev/null
 
@@ -390,7 +403,7 @@ fi
 
 # 等待上游响应头。主机在白名单里，不带证明文。
 curl -sS --max-time 10 -o "${work}/hold.txt" -w '%{http_code}' -X POST "${base}/v1/forward" \
-  -H "X-Jasagent-Url: http://127.0.0.1:${up_port}/hold" \
+  -H "X-Jasagent-Url: http://${stand_in}:${up_port}/hold" \
   -H 'Content-Type: text/plain' \
   --data 'ping' > "${work}/hold.code" &
 hold_curl=$!
@@ -407,7 +420,7 @@ baseline="$(os_tasks "${side_pid}")"
 pids=()
 for i in $(seq 1 "${streams}"); do
   curl -sN --max-time 20 -o "${work}/stream-${i}.txt" -X POST "${base}/v1/forward" \
-    -H "X-Jasagent-Url: http://127.0.0.1:${up_port}/slow" \
+    -H "X-Jasagent-Url: http://${stand_in}:${up_port}/slow" \
     -H 'Content-Type: text/plain' \
     --data 'ping' &
   pids+=("$!")
@@ -439,7 +452,7 @@ jcmd "${side_pid}" Thread.print > "${work}/stream.dump"
 judge_dump "${work}/stream.dump" > "${work}/stream.judge"
 health_code="$(curl -sS --max-time 2 -o "${work}/health.txt" -w '%{http_code}' "${base}/health")"
 fast_code="$(curl -sS --max-time 2 -o "${work}/fast.txt" -w '%{http_code}' -X POST "${base}/v1/forward" \
-  -H "X-Jasagent-Url: http://127.0.0.1:${up_port}/fast" \
+  -H "X-Jasagent-Url: http://${stand_in}:${up_port}/fast" \
   -H 'Content-Type: text/plain' \
   --data 'ping')"
 if [[ "${health_code}" != "200" || "$(cat "${work}/health.txt")" != *'"status":"up"'* ]]; then

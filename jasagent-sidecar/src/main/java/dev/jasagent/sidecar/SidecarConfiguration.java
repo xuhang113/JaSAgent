@@ -34,14 +34,24 @@ public class SidecarConfiguration {
     }
 
     /**
-     * 建立真正拨号到上游的客户端。不跟随重定向，避免放行一次之后被带到名单外的主机。
+     * 建立真正拨号到上游的客户端。不跟随重定向，并且只连接调用方已经检查过的地址。
      *
      * @param properties 上游超时
-     * @return JDK HTTP 客户端
+     * @return 钉住地址的上游客户端
      */
     @Bean
     public UpstreamClient upstreamClient(SidecarProperties properties) {
         return new JdkUpstreamClient(properties.getUpstreamTimeoutMillis());
+    }
+
+    /**
+     * 系统 DNS 解析器。只给 {@code /v1/forward} 的目的地检查使用，不读 agent 进程配置。
+     *
+     * @return 没有缓存的系统解析器
+     */
+    @Bean
+    public NameResolver nameResolver() {
+        return SystemNameResolver.INSTANCE;
     }
 
     /**
@@ -50,11 +60,12 @@ public class SidecarConfiguration {
      * @param allowlist 免证主机
      * @param office 通行证校验和核销
      * @param upstream 上游转发
+     * @param names 目的地检查使用的解析器
      * @return 控制器调用的出站服务
      */
     @Bean
-    public EgressService egressService(LlmAllowlist allowlist, TicketOffice office, UpstreamClient upstream) {
-        return new EgressService(allowlist, office, upstream);
+    public EgressService egressService(LlmAllowlist allowlist, TicketOffice office, UpstreamClient upstream, NameResolver names) {
+        return new EgressService(allowlist, office, upstream, names);
     }
 
     /**
