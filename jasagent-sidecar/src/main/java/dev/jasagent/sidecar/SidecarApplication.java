@@ -9,7 +9,7 @@ import java.util.Map;
 /**
  * 出站 sidecar 的进程入口。agent 要离开本机去访问外部 HTTP 时，把请求交到这里转发。
  * 进程内时钟和只读工具不经过本进程：它们在 agent 自己的进程里完成，不会打到本端口。
- * 默认放行的大模型主机不需要通行证；其余外部地址必须先向已有的 agentpass 校验并核销。
+ * 默认放行的大模型主机在 https 的 443 上不需要通行证；其余外部地址必须先向已有的 agentpass 校验并核销。
  * 监听 0.0.0.0 是为了让旁边的 agent 容器和运行时探针能连进来。密钥、通行证和上游正文都不写日志。
  */
 @SpringBootApplication(scanBasePackages = "dev.jasagent.sidecar")

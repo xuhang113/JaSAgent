@@ -12,8 +12,10 @@ import java.util.Set;
 /**
  * 决定一次出站请求是直接转发、核销后转发，还是拒绝。
  * 进程内时钟和只读工具不进入这里；本服务只处理已经离开 agent 进程的 HTTP。
- * 免证拨号、问 agentpass 和核销之前，先按主机字面量和解析出的每个地址拒绝不受信任目的地。
- * 大模型主机不访问 agentpass。其它主机缺证、伪证、过期、已用或目标不一致时不拨号。
+ * 免证拨号、问 agentpass 和核销之前，先按主机字面量和解析出的每个地址拒绝不受信任目的地，
+ * 再拒绝明文 http。免证只认 https 的默认端口 {@link Destination#HTTPS_PORT}，显式写出 {@code :443} 也算。
+ * 大模型主机在这个端口上不访问 agentpass。其它主机缺证、伪证、过期、已用或目标不一致时不拨号。
+ * 这条规则只用于 {@code /v1/forward} 的上游。sidecar 自己访问 agentpass 不经过这里。
  * 日志只写原因和主机，不写证明文、授权头、查询串和正文。
  */
 public final class EgressService {
@@ -44,8 +46,10 @@ public final class EgressService {
     }
 
     /**
-     * 处理一次出站。先检查目的地，命中不受信任地址时直接拒绝，不拨号，也不问 agentpass、不核销。
-     * 通过检查之后，免证主机直接转发，并且不核销随请求带来的证。
+     * 处理一次出站。先做和 028 同一道拨号前检查：不受信任的地址，以及明文 http，都在免证拨号、
+     * 问 agentpass 和核销之前拒绝，不拨号，也不消耗证。带证的明文 http 同样停在这一步。
+     * 通过之后，只有 https 默认端口 {@link Destination#HTTPS_PORT} 上的免证主机直接转发，并且不核销随请求带来的证。
+     * 显式写出 {@code :443} 算默认端口。免证名单上的其它 https 端口走持证路径。
      * 其它主机先校验，通过后再核销，只有核销成功才转发。校验未通过时不转发；除了服务不可达，仍会尝试核销以便 agentpass 记下这次使用。
      * 副作用：可能解析主机、调用通行证服务和上游。拒绝或失败时上游不会收到请求，正文流也不会被读走。
      *
@@ -65,11 +69,11 @@ public final class EgressService {
             return EgressExchange.rejected(EgressReasons.METHOD_NOT_ALLOWED);
         }
         UntrustedDestinations.Checked checked = UntrustedDestinations.check(destination.host(), names);
-        if (!checked.allowed()) {
+        if (!checked.allowed() || plainHttp(destination)) {
             log.info("egress rejected reason={} host={}", EgressReasons.FORBIDDEN_TARGET, destination.host());
             return EgressExchange.rejected(EgressReasons.FORBIDDEN_TARGET);
         }
-        if (allowlist.permits(destination.host())) {
+        if (allowlist.permits(destination)) {
             log.info("egress forwarded host={} allow=llm", destination.host());
             return send(request, destination, checked.addresses(), body, contentLength);
         }
@@ -96,6 +100,17 @@ public final class EgressService {
         }
         log.info("egress forwarded host={} allow=ticket", destination.host());
         return send(request, destination, checked.addresses(), body, contentLength);
+    }
+
+    /**
+     * 判断方案是不是明文 http。这种目的地不能免证，也不能进入校验、核销或拨号。
+     * {@code ftp} 等无法解析的方案不会到这里，它们在更早的时候已经是 {@code bad-target}。
+     *
+     * @param destination 已经解析的目的地
+     * @return 方案不是 https 时为真
+     */
+    private static boolean plainHttp(Destination destination) {
+        return !"https".equals(destination.scheme());
     }
 
     /**

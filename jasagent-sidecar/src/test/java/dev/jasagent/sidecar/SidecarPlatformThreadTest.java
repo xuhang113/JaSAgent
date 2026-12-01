@@ -2,11 +2,16 @@ package dev.jasagent.sidecar;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -40,7 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * 用真实 Tomcat 核对 {@code /v1/forward} 在等待和抄写时不占用操作系统上的平台工作线程。
  * 平台线程数由 {@code jasagent.sidecar.tomcat-platform-workers} 固定，{@code server.tomcat.threads.max} 故意留得更高。
- * 上游绑在文档地址上，免证名单不写入回环。通行证替身仍在回环，那条自调用不走目的地检查。
+ * 上游是文档地址上的 https 默认端口，免证名单只有这个地址，不写入回环。通行证替身仍是明文 http，那条自调用不走目的地检查。
  * 不连接 18741，也不占用网关和 agent 的端口。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
@@ -53,6 +58,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "jasagent.sidecar.upstream-timeout-millis=8000",
         "jasagent.sidecar.llm-allowlist=192.0.2.10"
 })
+@Import(SidecarPlatformThreadTest.TrustingUpstream.class)
 class SidecarPlatformThreadTest {
     /**
      * 已经在用的端口。随机端口撞上就失败。
@@ -105,9 +111,13 @@ class SidecarPlatformThreadTest {
     private static final AtomicReference<CountDownLatch> releaseThird = new AtomicReference<>(new CountDownLatch(1));
 
     /**
-     * 本机临时上游。绑在文档地址上，不占用约定端口，也不把回环放进免证名单。
+     * 只信任文档地址那张临时证书的材料。不写入仓库。
      */
-    private static final HttpServer upstream = server(StandInAddresses.HOST);
+    private static final TestTls TLS = startTls();
+    /**
+     * 本机临时上游。绑在文档地址的 https 默认端口上，不把回环放进免证名单。
+     */
+    private static final HttpsServer upstream = standInHttps();
     /**
      * 本机临时通行证。只返回固定的无效报告，不保存证明文。
      */
@@ -150,6 +160,7 @@ class SidecarPlatformThreadTest {
     static void stopServers() {
         stop(upstream);
         stop(pass);
+        TLS.close();
     }
 
     /**
@@ -171,7 +182,8 @@ class SidecarPlatformThreadTest {
             warmup(client);
             int baseline = osTasks();
             List<StreamCall> calls = new ArrayList<>();
-            try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
+            try {
                 List<Future<?>> tasks = new ArrayList<>();
                 for (int i = 0; i < STREAMS; i++) {
                     StreamCall call = new StreamCall();
@@ -225,6 +237,8 @@ class SidecarPlatformThreadTest {
                         workers.size(), tomcatMax, STREAMS, during - baseline);
                 // 同进程里的测试客户端会占 HttpClient 平台线程，/proc 增量不能当成 sidecar 的平台线程。
                 // 独立进程的验收脚本再量 sidecar 自己的操作系统线程。
+            } finally {
+                pool.shutdownNow();
             }
         }
     }
@@ -242,7 +256,7 @@ class SidecarPlatformThreadTest {
                     HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + EgressPaths.FORWARD))
                             .version(HttpClient.Version.HTTP_1_1)
                             .timeout(Duration.ofSeconds(6))
-                            .header(EgressHeaders.URL, "http://203.0.113.10/hook")
+                            .header(EgressHeaders.URL, "https://203.0.113.10/hook")
                             .header(EgressHeaders.TICKET, "sample-ticket")
                             .POST(HttpRequest.BodyPublishers.ofString("ping"))
                             .build(),
@@ -270,7 +284,7 @@ class SidecarPlatformThreadTest {
         headersRelease.set(new CountDownLatch(1));
         try (HttpClient client = client(); ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             Future<HttpResponse<String>> future = pool.submit(() -> client.send(
-                    forward("http://" + StandInAddresses.HOST + ":" + upstream.getAddress().getPort() + "/hold")
+                    forward("https://" + StandInAddresses.HOST + "/hold")
                             .timeout(Duration.ofSeconds(6))
                             .build(),
                     HttpResponse.BodyHandlers.ofString()));
@@ -349,7 +363,7 @@ class SidecarPlatformThreadTest {
      * @return 本机临时端口上的 {@code /slow}
      */
     private static String slowUrl() {
-        return "http://" + StandInAddresses.HOST + ":" + upstream.getAddress().getPort() + "/slow";
+        return "https://" + StandInAddresses.HOST + "/slow";
     }
 
     /**
@@ -358,7 +372,7 @@ class SidecarPlatformThreadTest {
      * @return 本机临时端口上的 {@code /fast}
      */
     private static String fastUrl() {
-        return "http://" + StandInAddresses.HOST + ":" + upstream.getAddress().getPort() + "/fast";
+        return "https://" + StandInAddresses.HOST + "/fast";
     }
 
     /**
@@ -430,8 +444,42 @@ class SidecarPlatformThreadTest {
     }
 
     /**
-     * 在给定地址上开一个临时端口。上游用文档地址，通行证替身仍用回环。
-     * 处理线程用虚拟线程，避免把上游的等待算进平台线程。
+     * 生成文档地址的临时证书。失败时只留下异常类型，不带出口令。
+     *
+     * @return 还没监听的材料
+     */
+    private static TestTls startTls() {
+        try {
+            return TestTls.standInIp();
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    /**
+     * 在文档地址的 https 默认端口上准备上游。
+     * 处理线程用守护平台线程。https 握手会钉住虚拟线程的载体；若和客户端共用那组载体，多路握手会互相等死。
+     * 这些线程不是 Tomcat 平台工作线程，等待仍不能出现在后者的栈上。
+     *
+     * @return 尚未启动的服务器
+     */
+    private static HttpsServer standInHttps() {
+        try {
+            HttpsServer server = TLS.listen(StandInAddresses.HOST, Destination.HTTPS_PORT);
+            server.setExecutor(Executors.newCachedThreadPool(runnable -> {
+                Thread thread = new Thread(runnable, "sidecar-test-upstream");
+                thread.setDaemon(true);
+                return thread;
+            }));
+            return server;
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    /**
+     * 在给定地址上开一个临时端口。通行证替身仍用回环上的明文 http。
+     * 处理线程用虚拟线程，避免把等待算进平台线程。
      *
      * @param host 绑定地址
      * @return 尚未启动的服务器
@@ -596,5 +644,23 @@ class SidecarPlatformThreadTest {
          * 这一路的失败。只保留异常对象，不读取它的消息。
          */
         private volatile Throwable error;
+    }
+
+    /**
+     * 用只信任临时证书的上游客户端替换生产客户端。免证名单仍然只有文档地址。
+     */
+    @TestConfiguration
+    static class TrustingUpstream {
+        /**
+         * 提供测试用的上游客户端。生产路径仍用 JVM 默认信任材料。
+         *
+         * @param properties 上游超时
+         * @return 只信任本次证书的客户端
+         */
+        @Bean
+        @Primary
+        UpstreamClient trustingUpstream(SidecarProperties properties) {
+            return new JdkUpstreamClient(properties.getUpstreamTimeoutMillis(), TLS.clientSsl());
+        }
     }
 }

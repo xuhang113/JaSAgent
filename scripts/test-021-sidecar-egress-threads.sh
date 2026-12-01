@@ -20,7 +20,7 @@ tomcat_max=64
 # 上游两块之间的停顿秒数。首块必须在这段结束前到达。
 hold_seconds=4
 # 允许的改动路径。其余路径出现即失败。
-allowed_re='^(jasagent-sidecar/|scripts/test-021-sidecar-egress-threads\.sh$|scripts/test-018-sidecar-egress\.sh$|scripts/test-028-sidecar-untrusted-dest-response-headers\.sh$|changelog/2026-11-18-sidecar-egress-threads\.md$|changelog/2026-12-01-sidecar-untrusted-dest-response-headers\.md$)'
+allowed_re='^(jasagent-sidecar/|scripts/test-021-sidecar-egress-threads\.sh$|scripts/test-018-sidecar-egress\.sh$|scripts/test-028-sidecar-untrusted-dest-response-headers\.sh$|scripts/test-029-sidecar-https-only-request-headers\.sh$|changelog/2026-11-18-sidecar-egress-threads\.md$|changelog/2026-12-01-sidecar-untrusted-dest-response-headers\.md$|changelog/2026-12-02-sidecar-https-only-request-headers\.md$)'
 
 # 打印一条验收项。
 section() {
@@ -56,6 +56,16 @@ ensure_stand_in() {
     return 0
   fi
   sudo -n ifconfig lo:0 "${stand_in}" netmask 255.255.255.255 up >/dev/null
+}
+
+# 免证只认 https 的 443。文档地址上绑不上这个端口时，放开非特权绑定。
+ensure_https_port() {
+  ensure_stand_in
+  if python3 -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1], 443)); s.close()' "${stand_in}" 2>/dev/null; then
+    return 0
+  fi
+  sudo -n sysctl -w net.ipv4.ip_unprivileged_port_start=443 >/dev/null
+  python3 -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1], 443)); s.close()' "${stand_in}"
 }
 
 # 选出一个本机空闲端口。不给地址时用回环，给地址时在那个地址上挑。
@@ -287,17 +297,29 @@ cleanup() {
 }
 trap cleanup EXIT
 
-ensure_stand_in
-up_port="$(free_port "${stand_in}")"
+ensure_https_port
+pass_port="$(free_port)"
 side_port="$(free_port)"
-python3 - "${up_port}" "${hold_seconds}" "${stand_in}" << 'PY' &
+tls_dir="${work}/tls"
+mkdir -p "${tls_dir}"
+openssl req -x509 -newkey rsa:2048 -keyout "${tls_dir}/key.pem" -out "${tls_dir}/cert.pem" \
+  -days 1 -nodes -subj "/CN=${stand_in}" -addext "subjectAltName=IP:${stand_in}" >/dev/null 2>&1
+trust_pass="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+keytool_bin="$(dirname "$(readlink -f "$(command -v java)")")/keytool"
+"${keytool_bin}" -importcert -noprompt -alias standin -file "${tls_dir}/cert.pem" \
+  -keystore "${tls_dir}/trust.p12" -storetype PKCS12 -storepass "${trust_pass}" >/dev/null
+python3 - "${pass_port}" "${hold_seconds}" "${stand_in}" "${tls_dir}/cert.pem" "${tls_dir}/key.pem" << 'PY' &
+import ssl
 import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-port = int(sys.argv[1])
+pass_port = int(sys.argv[1])
 hold = float(sys.argv[2])
 host = sys.argv[3]
+cert = sys.argv[4]
+key = sys.argv[5]
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -346,19 +368,34 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         return
 
-ThreadingHTTPServer((host, port), Handler).serve_forever()
+def serve_pass():
+    ThreadingHTTPServer(("127.0.0.1", pass_port), Handler).serve_forever()
+
+def serve_upstream():
+    httpd = ThreadingHTTPServer((host, 443), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(certfile=cert, keyfile=key)
+    httpd.socket = context.wrap_socket(httpd.socket, server_side=True)
+    httpd.serve_forever()
+
+threading.Thread(target=serve_pass, daemon=True).start()
+serve_upstream()
 PY
 up_pid=$!
 
 # 平台线程压到 platform_cap。threads.max 保持 tomcat_max，不能靠它证明本条。
-java -Djdk.tracePinnedThreads=full -jar "${jar}" \
+# 信任库只含这次的临时证书，口令不写进日志。
+java -Djavax.net.ssl.trustStore="${tls_dir}/trust.p12" \
+  -Djavax.net.ssl.trustStorePassword="${trust_pass}" \
+  -Djavax.net.ssl.trustStoreType=PKCS12 \
+  -Djdk.tracePinnedThreads=full -jar "${jar}" \
   --server.address=127.0.0.1 \
   --server.port="${side_port}" \
   --server.tomcat.threads.max="${tomcat_max}" \
   --spring.threads.virtual.enabled=false \
   --jasagent.sidecar.tomcat-platform-workers="${platform_cap}" \
   --jasagent.sidecar.llm-allowlist="${stand_in}" \
-  --jasagent.sidecar.agentpass-base-url="http://${stand_in}:${up_port}" \
+  --jasagent.sidecar.agentpass-base-url="http://127.0.0.1:${pass_port}" \
   --jasagent.sidecar.agentpass-timeout-millis=8000 \
   --jasagent.sidecar.upstream-timeout-millis=20000 \
   > "${work}/sidecar.log" 2>&1 &
@@ -381,13 +418,13 @@ if (( tomcat_max <= streams || streams <= platform_cap )); then
 fi
 
 curl -sf --max-time 3 -X POST "${base}/v1/forward" \
-  -H "X-Jasagent-Url: http://${stand_in}:${up_port}/fast" \
+  -H "X-Jasagent-Url: https://${stand_in}/fast" \
   -H 'Content-Type: text/plain' \
   --data 'ping' >/dev/null
 
 # 等待通行证。目的主机不在白名单里，正文是固定的无效报告，不记录证明文。
 curl -sS --max-time 10 -o "${work}/pass.txt" -w '%{http_code}' -X POST "${base}/v1/forward" \
-  -H 'X-Jasagent-Url: http://example.com/hook' \
+  -H 'X-Jasagent-Url: https://example.com/hook' \
   -H 'X-Jasagent-Ticket: x' \
   -H 'Content-Type: text/plain' \
   --data 'ping' > "${work}/pass.code" &
@@ -403,7 +440,7 @@ fi
 
 # 等待上游响应头。主机在白名单里，不带证明文。
 curl -sS --max-time 10 -o "${work}/hold.txt" -w '%{http_code}' -X POST "${base}/v1/forward" \
-  -H "X-Jasagent-Url: http://${stand_in}:${up_port}/hold" \
+  -H "X-Jasagent-Url: https://${stand_in}/hold" \
   -H 'Content-Type: text/plain' \
   --data 'ping' > "${work}/hold.code" &
 hold_curl=$!
@@ -420,7 +457,7 @@ baseline="$(os_tasks "${side_pid}")"
 pids=()
 for i in $(seq 1 "${streams}"); do
   curl -sN --max-time 20 -o "${work}/stream-${i}.txt" -X POST "${base}/v1/forward" \
-    -H "X-Jasagent-Url: http://${stand_in}:${up_port}/slow" \
+    -H "X-Jasagent-Url: https://${stand_in}/slow" \
     -H 'Content-Type: text/plain' \
     --data 'ping' &
   pids+=("$!")
@@ -452,7 +489,7 @@ jcmd "${side_pid}" Thread.print > "${work}/stream.dump"
 judge_dump "${work}/stream.dump" > "${work}/stream.judge"
 health_code="$(curl -sS --max-time 2 -o "${work}/health.txt" -w '%{http_code}' "${base}/health")"
 fast_code="$(curl -sS --max-time 2 -o "${work}/fast.txt" -w '%{http_code}' -X POST "${base}/v1/forward" \
-  -H "X-Jasagent-Url: http://${stand_in}:${up_port}/fast" \
+  -H "X-Jasagent-Url: https://${stand_in}/fast" \
   -H 'Content-Type: text/plain' \
   --data 'ping')"
 if [[ "${health_code}" != "200" || "$(cat "${work}/health.txt")" != *'"status":"up"'* ]]; then

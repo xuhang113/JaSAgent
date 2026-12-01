@@ -21,7 +21,7 @@ public class SidecarProperties {
      */
     private long upstreamTimeoutMillis = 60000;
     /**
-     * {@code JASAGENT_LLM_ALLOWLIST} 的内容。逗号或空白分隔的额外主机，和内置大模型主机一起免证放行。
+     * {@code JASAGENT_LLM_ALLOWLIST} 的内容。逗号或空白分隔的额外主机。和内置大模型主机一样，只在 https 默认端口上免证。
      */
     private String llmAllowlist = "";
     /**

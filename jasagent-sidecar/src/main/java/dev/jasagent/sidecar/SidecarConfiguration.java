@@ -15,7 +15,7 @@ public class SidecarConfiguration {
      * 用配置里的额外主机加上内置的两家大模型主机，组成免证放行名单。
      *
      * @param properties 含 {@code JASAGENT_LLM_ALLOWLIST} 原文的配置
-     * @return 只认完整主机名的放行名单
+     * @return 只保存完整主机名的放行名单；免证还要求 https 默认端口
      */
     @Bean
     public LlmAllowlist llmAllowlist(SidecarProperties properties) {
