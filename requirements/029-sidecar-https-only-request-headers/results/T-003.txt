@@ -1,0 +1,1 @@
+T-003	通过	显式写 `https://api.deepseek.com:443` 算默认端口，照常免证，不去问 agentpass、不核销出示的证。`api.x.ai` 以及额外免证主机同样只在 `https` 默认 443 时免证。	2512	logs/T-003.log

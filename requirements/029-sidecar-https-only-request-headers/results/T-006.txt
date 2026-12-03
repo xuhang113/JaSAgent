@@ -1,0 +1,1 @@
+T-006	通过	第 1 到第 4 条的拦截只作用于 `/v1/forward` 要拨的上游。sidecar 访问 agentpass（集群里是 `http://jasagent-agentpass.jasagent.svc.cluster.local:18741`）照旧，不能被拦住。	3084	logs/T-006.log

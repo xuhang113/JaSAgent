@@ -1,0 +1,1 @@
+T-008	通过	018 第 5 条仍然成立：大模型白名单和票据核销规则有效。具体到本轮，`https://api.deepseek.com` 与 `https://api.x.ai` 在默认 443 上不带证也转发，并且不去问 agentpass、不核销出示的证。官方探测不改、不缩小，探测用的 `https://example.com/` 不受影响。	2801	logs/T-008.log

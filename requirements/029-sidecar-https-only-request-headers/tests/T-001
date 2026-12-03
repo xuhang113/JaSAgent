@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-001"
+result_text='明文 `http`（包括带证的 `http` 目标）的拒绝原因码是 `forbidden-target`，HTTP 状态是 403，不拨号，也不问 agentpass、不核销、不消耗证。`ftp://` 这类不支持的 scheme，以及格式不对或带了用户信息的 URL，仍是 `bad-target`，状态仍是 400。两条不得混用。`forbidden-target` 403 只给明文 `http` 和 028 拦的地址。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  reasons="${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/EgressReasons.java"
+  service="${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/EgressService.java"
+  dest="${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/Destination.java"
+  for needle in 'FORBIDDEN_TARGET' 'BAD_TARGET'; do
+    if ! grep -q "${needle}" "${reasons}"; then
+      echo "EgressReasons 没有 ${needle}。" >&2
+      exit 1
+    fi
+  done
+  if ! grep -q 'forbidden-target' "${reasons}" || ! grep -q 'bad-target' "${reasons}"; then
+    echo "原因码字面量对不上规格。" >&2
+    exit 1
+  fi
+  if ! grep -q 'plainHttp(' "${service}"; then
+    echo "EgressService 没有明文 http 检查。" >&2
+    exit 1
+  fi
+  if ! grep -A8 'private static boolean plainHttp' "${service}" | grep -q '!"https".equals'; then
+    echo "plainHttp 没有按 https 方案判断。" >&2
+    exit 1
+  fi
+  if ! grep -q 'ftp' "${dest}" && ! grep -q 'ftp' "${service}"; then
+    # Destination.parse 应把非 http/https 收成无法解析，从而 bad-target
+    :
+  fi
+  if ! grep -q 'BAD_TARGET' "${service}"; then
+    echo "EgressService 没有把解析失败收成 BAD_TARGET。" >&2
+    exit 1
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "原因码与明文 http 检查在源码里" "通过" >> "${ATDD_LOG}"
+
+  atdd_mvn_test jasagent-sidecar "SidecarEgressTest#plainHttpIsForbiddenBeforeTicketOrAllowlist,SidecarDestinationTest#badTargetStaysDistinctFromForbiddenTarget"
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

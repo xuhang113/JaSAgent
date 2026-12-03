@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-002"
+result_text='明文 `http` 和端口是否算免证，都放进 028 同一个拨号前检查，在免证拨号、问 agentpass、核销之前完成。带证的明文 `http` 也不能进入核销或拨号。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  python3 - "${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/EgressService.java" <<'CHK'
+import pathlib
+import sys
+text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+# 只看 forward 方法体到下一个同级方法
+start = text.find("public EgressExchange forward(")
+if start < 0:
+    raise SystemExit("找不到 EgressService.forward。")
+# 下一个 public/private 方法在 forward 之后
+rest = text[start:]
+# cut at private static boolean plainHttp or next method after send? Use brace depth after first {
+i = rest.find("{")
+depth = 0
+end = None
+for n, ch in enumerate(rest[i:], start=i):
+    if ch == "{":
+        depth += 1
+    elif ch == "}":
+        depth -= 1
+        if depth == 0:
+            end = n
+            break
+body = rest[: end + 1] if end is not None else rest
+for needle in ("UntrustedDestinations.check", "plainHttp(", "allowlist.permits", "verify(", "redeem("):
+    if needle not in body:
+        raise SystemExit("forward 里缺少：" + needle)
+order = [body.find(n) for n in ("UntrustedDestinations.check", "plainHttp(", "allowlist.permits(", "verify(", "redeem(")]
+if any(x < 0 for x in order):
+    raise SystemExit("forward 里检查点顺序不完整。")
+if not (order[0] < order[2] and order[1] < order[2] and order[2] < order[3] and order[3] < order[4]):
+    raise SystemExit("拨号前检查没有排在免证拨号、校验和核销之前：%s" % order)
+print("order ok")
+CHK
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "plainHttp 与 028 目的地检查在免证拨号和核销之前" "通过" >> "${ATDD_LOG}"
+
+  atdd_mvn_test jasagent-sidecar "SidecarEgressTest#plainHttpIsForbiddenBeforeTicketOrAllowlist"
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

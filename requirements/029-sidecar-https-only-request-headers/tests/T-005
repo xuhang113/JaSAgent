@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-005"
+result_text='请求侧去掉 `Cookie`、`Cookie2`、`Forwarded`、`X-Real-IP` 时不分大小写；`X-Forwarded-*` 按前缀整类去掉，至少包括 `For`、`Host`、`Proto`、`Port`。`Authorization` 和 018、021 的其他请求头约定不变。验收须用 `https` 测试替身看到上游实际收到的请求头：上述头不在，`Authorization` 仍在。不得把回环或内网地址加入免证名单来测头，也不真拨被拦的地址。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  headers="${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/UpstreamHeaders.java"
+  for needle in 'Cookie' 'Cookie2' 'Forwarded' 'X-Real-IP' 'X-Forwarded-' 'Authorization'; do
+    if ! grep -q "${needle}" "${headers}"; then
+      echo "UpstreamHeaders 没有写明 ${needle}。" >&2
+      exit 1
+    fi
+  done
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "请求侧过滤名单在 UpstreamHeaders" "通过" >> "${ATDD_LOG}"
+
+  wire="${REPO_ROOT}/jasagent-sidecar/src/test/java/dev/jasagent/sidecar/TicketWireTest.java"
+  if ! grep -q 'TestTls.standInIp' "${wire}"; then
+    echo "请求头验收没有使用 https 测试替身。" >&2
+    exit 1
+  fi
+  if ! grep -q 'StandInAddresses.HOST' "${wire}"; then
+    echo "请求头验收没有钉在测试替身地址上。" >&2
+    exit 1
+  fi
+  # 测头不得把回环写入免证名单
+  if grep -n 'llm-allowlist=127.0.0.1\|LlmAllowlist.parse("127.0.0.1")\|LlmAllowlist.parse("localhost")' \
+    "${wire}" \
+    "${REPO_ROOT}/jasagent-sidecar/src/test/java/dev/jasagent/sidecar/SidecarDestinationTest.java" \
+    | grep -v '//' | grep -q .; then
+    echo "测头把回环写入了免证名单。" >&2
+    exit 1
+  fi
+  stream="${REPO_ROOT}/jasagent-sidecar/src/test/java/dev/jasagent/sidecar/SidecarStreamTest.java"
+  if grep -q 'llm-allowlist=127.0.0.1' "${stream}"; then
+    echo "SidecarStreamTest 仍把回环写入免证名单。" >&2
+    exit 1
+  fi
+  if ! grep -q 'llm-allowlist=192.0.2.10' "${stream}"; then
+    echo "SidecarStreamTest 没有用测试替身地址做免证名单。" >&2
+    exit 1
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "https 替身测头，未把回环加入免证名单" "通过" >> "${ATDD_LOG}"
+
+  atdd_mvn_test jasagent-sidecar "SidecarDestinationTest#responseHeadersAreFilteredAndRequestHeadersStay,TicketWireTest#validTicketForwardsAndSecondUseIsRejected"
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

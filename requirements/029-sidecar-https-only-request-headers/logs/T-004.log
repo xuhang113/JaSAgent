@@ -1,0 +1,2 @@
+2026-12-04T07:28:03+0800	T-004	非默认端口走持证路径而不是 forbidden-target	19	通过
+2026-12-04T07:28:06+0800	T-004	模块测试 SidecarEgressTest#nonDefaultHttpsPortNeedsTicket,SidecarEgressTest#extraAllowlistHostOnlyExemptOnDefaultHttpsPort	2596	退出码 0

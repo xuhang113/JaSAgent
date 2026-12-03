@@ -1,0 +1,275 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-010"
+result_text='实现改动只覆盖 `jasagent-sidecar` 以及对应测试和脚本，不改 `jasagent-app` / `jasagent-llm` / `jasagent-plugin` / `jasagent-mcp` / `jasagent-gateway` / `jasagent-web` / `jasagent-agentpass` 的产品行为，不改运行时执行模型。实现和测试提交不修改 `deploy/k8s` 下的清单文件。本轮改到的模块有注释，有自动测试，并且有可执行的测试脚本。按 `changelog/_template.md` 写变更记录，模块和验证方式对得上本规格。口令、令牌、票据和密钥不出现在仓库、说明或日志里。实现开 PR 提交，不直接推产品代码到 master，也不和 028 的已合并提交混在同一个产品 PR 里。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  python3 - "${REPO_ROOT}" "${ATDD_IMPL_BASE}" <<'CHK'
+import subprocess
+import sys
+
+repo, base = sys.argv[1], sys.argv[2]
+cmd = "cd %s && { git diff --name-only %s HEAD; git ls-files --others --exclude-standard; } | sed '/^$/d' | sort -u" % (repo, base)
+names = subprocess.check_output(["bash", "-lc", cmd], text=True).splitlines()
+allowed_exact = {
+    "scripts/test-021-sidecar-egress-threads.sh",
+    "scripts/test-028-sidecar-untrusted-dest-response-headers.sh",
+    "scripts/test-029-sidecar-https-only-request-headers.sh",
+    "changelog/2026-12-02-sidecar-https-only-request-headers.md",
+}
+bad = []
+for name in names:
+    if name.startswith("jasagent-sidecar/"):
+        continue
+    if name.startswith("requirements/029-sidecar-https-only-request-headers/"):
+        continue
+    if name in allowed_exact:
+        continue
+    bad.append(name)
+if not names:
+    raise SystemExit("相对实现基线没有改动。")
+if bad:
+    print("改动超出 029 允许范围：", file=sys.stderr)
+    print("\n".join(bad), file=sys.stderr)
+    raise SystemExit(1)
+forbidden = [
+    "jasagent-app", "jasagent-llm", "jasagent-plugin", "jasagent-mcp",
+    "jasagent-gateway", "jasagent-web", "jasagent-agentpass",
+]
+for module in forbidden:
+    if subprocess.check_output(["git", "-C", repo, "diff", "--name-only", base, "HEAD", "--", module], text=True).strip():
+        raise SystemExit("改了不应改的产品模块：" + module)
+print("\n".join(names))
+CHK
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "改动只在 sidecar、本轮脚本、变更记录和 ATDD" "通过" >> "${ATDD_LOG}"
+
+  if git -C "${REPO_ROOT}" diff --name-only "${ATDD_IMPL_BASE}" HEAD -- deploy/k8s | grep -q .; then
+    echo "deploy/k8s 有差异。" >&2
+    git -C "${REPO_ROOT}" diff --name-only "${ATDD_IMPL_BASE}" HEAD -- deploy/k8s >&2
+    exit 1
+  fi
+  if git -C "${REPO_ROOT}" ls-files --others --exclude-standard -- deploy/k8s | grep -q .; then
+    echo "出现了未跟踪的 deploy/k8s 文件。" >&2
+    exit 1
+  fi
+  if git -C "${REPO_ROOT}" diff --name-only "${ATDD_IMPL_BASE}" HEAD -- scripts/k8s/probe-egress.sh | grep -q .; then
+    echo "官方探测脚本被改了。" >&2
+    exit 1
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "deploy/k8s 和官方探测脚本未改" "通过" >> "${ATDD_LOG}"
+
+  changelog="${REPO_ROOT}/changelog/2026-12-02-sidecar-https-only-request-headers.md"
+  if [[ ! -f "${changelog}" ]]; then
+    echo "缺少变更记录。" >&2
+    exit 1
+  fi
+  for needle in jasagent-sidecar scripts deploy/k8s probe-egress.sh test-029-sidecar-https-only-request-headers.sh test-028-sidecar-untrusted-dest-response-headers.sh test-021-sidecar-egress-threads.sh test-018-sidecar-egress.sh "第 11 到第 14 条"; do
+    if ! grep -q "${needle}" "${changelog}"; then
+      echo "变更记录没有写明：${needle}" >&2
+      exit 1
+    fi
+  done
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "变更记录模块和验证方式对齐规格" "通过" >> "${ATDD_LOG}"
+
+  official="${REPO_ROOT}/scripts/test-029-sidecar-https-only-request-headers.sh"
+  if [[ ! -x "${official}" ]]; then
+    echo "实现提交的合同测试脚本不可执行。" >&2
+    exit 1
+  fi
+  atdd_assert_comments "${official}" 1
+  if ! grep -q '第 1 到第 10 条' "${official}" || ! grep -q '第 11 到第 14 条' "${official}"; then
+    echo "合同测试脚本没有写明覆盖范围。" >&2
+    exit 1
+  fi
+  atdd_assert_not_invoking_official "${ATDD_HERE}/029-sidecar-https-only-request-headers.sh"
+  for case in T-001 T-002 T-003 T-004 T-005 T-006 T-007 T-008 T-009 T-010; do
+    atdd_assert_not_invoking_official "${ATDD_HERE}/${case}"
+  done
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "合同测试脚本可执行；ATDD 未调用它" "通过" >> "${ATDD_LOG}"
+
+  python3 - "${REPO_ROOT}" "${ATDD_IMPL_BASE}" <<'CHK'
+import pathlib
+import re
+import subprocess
+import sys
+
+repo, base = sys.argv[1], sys.argv[2]
+
+def is_main_java(path):
+    return path.endswith(".java") and "/src/main/java/" in path and path.startswith("jasagent-sidecar/")
+
+def is_declaration(stripped):
+    if not stripped:
+        return False
+    if stripped.startswith(("//", "/*", "*", "@", "package ", "import ", "return ", "throw ", "new ", "if ", "for ", "while ", "switch ", "catch ", "else ", "try ", "assert ", "case ", "this(", "super(", "synchronized (")):
+        return False
+    if stripped.startswith("}") or stripped.startswith("default:"):
+        return False
+    if re.search(r"\b(class|interface|enum|record)\s+\w+", stripped):
+        return True
+    if re.search(r"\b(public|protected)\s+(static\s+final|final\s+static)\s+", stripped) and re.search(r"\b[A-Za-z_][A-Za-z0-9_]*\s*=", stripped):
+        return True
+    if "(" not in stripped:
+        return False
+    head = stripped.split("(", 1)[0].strip()
+    if "=" in head or not re.search(r"\b[A-Za-z_][A-Za-z0-9_]*$", head):
+        return False
+    if re.search(r"\b(public|protected|private)\b", head):
+        return True
+    return bool(re.search(r"\b(void|boolean|byte|short|char|int|long|float|double|[A-Z][A-Za-z0-9_.<>,\s\[\]]*)\s+[A-Za-z_][A-Za-z0-9_]*$", head))
+
+def has_javadoc(lines, index):
+    i = index - 1
+    while i >= 0:
+        stripped = lines[i].strip()
+        if stripped == "" or stripped.startswith("//"):
+            i -= 1
+            continue
+        if stripped.endswith("*/") or stripped.startswith("/**") or stripped.startswith("*"):
+            return True
+        if stripped.startswith("@"):
+            i -= 1
+            continue
+        if re.match(r"^[@A-Za-z0-9_.,(){}\[\]=\s]+$", stripped) and any(token in stripped for token in ("(", ")", "{", "}", ",")):
+            i -= 1
+            continue
+        return False
+    return False
+
+diff = subprocess.check_output(["git", "-C", repo, "diff", "-U0", base, "HEAD", "--", "**.java"], text=True)
+current = None
+wanted = {}
+for line in diff.splitlines():
+    if line.startswith("+++ b/"):
+        current = line[6:]
+        continue
+    if current is None or not is_main_java(current):
+        continue
+    if not line.startswith("+") or line.startswith("+++"):
+        continue
+    body = line[1:].strip()
+    if is_declaration(body):
+        wanted.setdefault(current, []).append(body)
+
+if not wanted:
+    raise SystemExit("本轮没有新增或改动的 Java 实现符号。")
+
+missing = []
+for rel, decls in wanted.items():
+    path = pathlib.Path(repo, rel)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for decl in decls:
+        found = False
+        for i, raw in enumerate(lines):
+            if raw.strip() != decl:
+                continue
+            found = True
+            if not has_javadoc(lines, i):
+                missing.append("%s:%s 缺少注释：%s" % (rel, i + 1, decl))
+            break
+        if not found:
+            missing.append("%s: 找不到本轮新增或改动的符号：%s" % (rel, decl))
+if missing:
+    print("本轮新增或改动的实现缺少注释：", file=sys.stderr)
+    print("\n".join(missing), file=sys.stderr)
+    raise SystemExit(1)
+CHK
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "本轮新增或改动的 Java 实现注释" "通过" >> "${ATDD_LOG}"
+
+  for testf in SidecarDestinationTest.java SidecarContractTest.java SidecarEgressTest.java SidecarStreamTest.java SidecarPlatformThreadTest.java TicketWireTest.java LlmAllowlistTest.java; do
+    if [[ ! -f "${REPO_ROOT}/jasagent-sidecar/src/test/java/dev/jasagent/sidecar/${testf}" ]]; then
+      echo "缺少自动测试 ${testf}。" >&2
+      exit 1
+    fi
+  done
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "自动测试文件存在" "通过" >> "${ATDD_LOG}"
+
+  if git -C "${REPO_ROOT}" merge-base --is-ancestor HEAD origin/master     && [[ "$(git -C "${REPO_ROOT}" rev-parse HEAD)" == "$(git -C "${REPO_ROOT}" rev-parse origin/master)" ]]; then
+    echo "实现或测试在 master 上直接提交。" >&2
+    exit 1
+  fi
+  if git -C "${REPO_ROOT}" merge-base --is-ancestor HEAD "${ATDD_IMPL_BASE}"     && [[ "$(git -C "${REPO_ROOT}" rev-parse HEAD)" == "$(git -C "${REPO_ROOT}" rev-parse "${ATDD_IMPL_BASE}")" ]]; then
+    echo "当前头还停在实现基线，没有实现提交。" >&2
+    exit 1
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "当前头不是直接推到 master" "$(git -C "${REPO_ROOT}" rev-parse --short HEAD)" >> "${ATDD_LOG}"
+
+  mixed="$(git -C "${REPO_ROOT}" log --format='%s' "${ATDD_IMPL_BASE}"..HEAD)"
+  if grep -E 'feat\(028\)|028-sidecar-untrusted-dest' <<<"${mixed}" | grep -v -E 'test-028|复跑 028|回归 028' >/dev/null; then
+    echo "产品 PR 里混进了 028 的已合并提交：" >&2
+    printf '%s\n' "${mixed}" >&2
+    exit 1
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "未与 028 已合并提交混在同一产品 PR" "${mixed:-无额外提交说明}" >> "${ATDD_LOG}"
+
+  leaked="$(
+    python3 - "${REPO_ROOT}" "${ATDD_IMPL_BASE}" <<'CHK'
+import re
+import subprocess
+import sys
+
+repo, base = sys.argv[1], sys.argv[2]
+text = subprocess.check_output(
+    [
+        "git", "-C", repo, "diff", "-U0", base, "HEAD", "--",
+        "*.md", "*.properties", "*.sh", "*.java",
+        ":!**/logs/**", ":!**/results/**", ":!**/src/test/**", ":!requirements/**",
+    ],
+    text=True,
+)
+
+def literal_secret(body):
+    if re.search(r"(?i)(atdd_|test_|fake_|dummy_|not-for-logs|-atdd|for-test|sample)", body):
+        return None
+    for match in re.finditer(
+        r"(?i)(?:^|[^\w.])(?:this\.)?(password|token|secret|ticket)\s*=\s*(.+)",
+        body,
+    ):
+        rhs = match.group(2).strip().rstrip(";").strip()
+        lower = body.lower()
+        if "password-file" in lower or "password_file" in lower or "passwordfile" in lower:
+            continue
+        if any(mark in body for mark in ("不能带", "不能包含", "含 password=", "包含 password=", "password= must")):
+            continue
+        if re.search(r"\$\{|\$\(|\$[A-Za-z_]", rhs):
+            continue
+        if " + " in rhs or "++" in rhs or "?" in rhs:
+            continue
+        if re.match(r"^(null|None|readSecret\b|[A-Za-z_][A-Za-z0-9_.]*(\s*\(.*\))?)$", rhs):
+            continue
+        if rhs in ('""', "''"):
+            continue
+        if re.match(r"^['\"][^'\"]+['\"]$", rhs) or re.match(r"^[A-Za-z0-9_./:+-]{8,}$", rhs):
+            return rhs
+    return None
+
+bad = []
+for line in text.splitlines():
+    if not line.startswith("+") or line.startswith("+++"):
+        continue
+    body = line[1:]
+    found = literal_secret(body)
+    if found:
+        bad.append(body.strip())
+print("\n".join(bad))
+CHK
+  )"
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "仓库新增行密文检查" "${leaked:-无}" >> "${ATDD_LOG}"
+  if [[ -n "${leaked}" ]]; then
+    echo "实现提交里出现了口令、令牌、票据或密钥原文：" >&2
+    printf '%s\n' "${leaked}" >&2
+    exit 1
+  fi
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

@@ -1,0 +1,1 @@
+T-009	通过	`HttpLinkFetcher` 抓明文 `http` 或跳转到 `http`，以及 MCP 连 `http` 服务，经 sidecar 都会收 `forbidden-target`（403）。这是认可的行为变化，不自动升级成 `https`。实现不改 `jasagent-plugin` / `jasagent-mcp` 的产品行为，也不得拿这两个模块现有的 http 测试来证明 029 没有破坏东西。	2729	logs/T-009.log

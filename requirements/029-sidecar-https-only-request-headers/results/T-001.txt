@@ -1,0 +1,1 @@
+T-001	通过	明文 `http`（包括带证的 `http` 目标）的拒绝原因码是 `forbidden-target`，HTTP 状态是 403，不拨号，也不问 agentpass、不核销、不消耗证。`ftp://` 这类不支持的 scheme，以及格式不对或带了用户信息的 URL，仍是 `bad-target`，状态仍是 400。两条不得混用。`forbidden-target` 403 只给明文 `http` 和 028 拦的地址。	6015	logs/T-001.log
