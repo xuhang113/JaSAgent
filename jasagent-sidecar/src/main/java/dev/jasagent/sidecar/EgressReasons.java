@@ -6,13 +6,15 @@ package dev.jasagent.sidecar;
 public final class EgressReasons {
     /**
      * 目的地址不是可用的 http 或 https 绝对地址，或者带了用户信息，无法判断主机。
-     * 主机能解析、但地址不受信任时不用这个原因，那是 {@link #FORBIDDEN_TARGET}。
+     * 明文 http 能解析主机，但方案不被接受，那是 {@link #FORBIDDEN_TARGET}，不是这个原因。
+     * 主机能解析、但地址不受信任时也不用这个原因。
      */
     public static final String BAD_TARGET = "bad-target";
     /**
-     * 目的主机或解析出的地址不受信任。包括回环、未指定地址、链路本地、RFC1918、
-     * CGNAT {@code 100.64.0.0/10}、ULA、组播，以及写死的集群服务名和 {@code .svc}、
-     * {@code .cluster.local} 后缀。解析失败也用这个原因。HTTP 状态是 403。
+     * 目的主机或解析出的地址不受信任，或者方案是明文 http。不受信任包括回环、未指定地址、
+     * 链路本地、RFC1918、CGNAT {@code 100.64.0.0/10}、ULA、组播，以及写死的集群服务名和
+     * {@code .svc}、{@code .cluster.local} 后缀。解析失败也用这个原因。带证的明文 http 同样用这个原因，
+     * 并且发生在免证拨号、校验和核销之前。HTTP 状态是 403。
      */
     public static final String FORBIDDEN_TARGET = "forbidden-target";
     /**

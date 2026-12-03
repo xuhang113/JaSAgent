@@ -9,7 +9,7 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${repo}"
 
 # 允许的改动路径。其余路径出现即失败。
-allowed_re='^(jasagent-sidecar/|scripts/test-021-sidecar-egress-threads\.sh$|scripts/test-018-sidecar-egress\.sh$|scripts/test-028-sidecar-untrusted-dest-response-headers\.sh$|changelog/2026-12-01-sidecar-untrusted-dest-response-headers\.md$)'
+allowed_re='^(jasagent-sidecar/|scripts/test-021-sidecar-egress-threads\.sh$|scripts/test-018-sidecar-egress\.sh$|scripts/test-028-sidecar-untrusted-dest-response-headers\.sh$|scripts/test-029-sidecar-https-only-request-headers\.sh$|changelog/2026-12-01-sidecar-untrusted-dest-response-headers\.md$|changelog/2026-12-02-sidecar-https-only-request-headers\.md$)'
 
 # 打印一条验收项。
 section() {

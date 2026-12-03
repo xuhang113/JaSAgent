@@ -299,6 +299,136 @@ class SidecarEgressTest {
     }
 
     /**
+     * 显式写出 {@code :443} 仍按默认端口免证，不去问 agentpass，也不核销出示的证。
+     */
+    @Test
+    void explicitDefaultPortStaysExempt() throws Exception {
+        office.throwOnCall = true;
+        for (String url : List.of(
+                "https://api.deepseek.com:443/chat/completions",
+                "https://api.x.ai:443/v1/chat/completions",
+                "https://API.DeepSeek.COM:443/chat/completions")) {
+            expect(completed(post(EgressPaths.FORWARD)
+                            .header(EgressHeaders.URL, url)
+                            .header(EgressHeaders.TICKET, TICKET)
+                            .content("model")),
+                    status().isOk(),
+                    content().string("llm-ok"));
+        }
+        assertEquals(3, upstream.calls);
+        assertEquals(0, office.verifies);
+        assertEquals(0, office.redeems);
+        assertEquals("https://api.deepseek.com/chat/completions", upstream.lastUri.toString());
+    }
+
+    /**
+     * 明文 http 在免证拨号、校验和核销之前拒绝。带证的大模型主机和其它主机都是 {@code forbidden-target}。
+     * {@code ftp} 仍然是 {@code bad-target}，两条不混用。
+     */
+    @Test
+    void plainHttpIsForbiddenBeforeTicketOrAllowlist() throws Exception {
+        office.throwOnCall = true;
+        for (String url : List.of(
+                "http://api.deepseek.com/chat/completions",
+                "http://api.deepseek.com:443/chat/completions",
+                "http://api.x.ai/v1/chat/completions",
+                "http://example.com/hook",
+                "HTTP://example.com/a")) {
+            expect(completed(post(EgressPaths.FORWARD)
+                            .header(EgressHeaders.URL, url)
+                            .header(EgressHeaders.TICKET, TICKET)
+                            .content("no")),
+                    status().isForbidden(),
+                    content().json("{\"admitted\":false,\"reason\":\"forbidden-target\"}"));
+        }
+        expect(completed(post(EgressPaths.FORWARD)
+                        .header(EgressHeaders.URL, "ftp://example.com/file")
+                        .header(EgressHeaders.TICKET, TICKET)),
+                status().isBadRequest(),
+                content().json("{\"admitted\":false,\"reason\":\"bad-target\"}"));
+        assertEquals(0, upstream.calls);
+        assertEquals(0, office.verifies);
+        assertEquals(0, office.redeems);
+    }
+
+    /**
+     * 免证名单上的非默认 https 端口不带证时收 {@code missing-ticket}，不拨号。
+     * 带证且和证一致才转发，不是 {@code forbidden-target}。
+     */
+    @Test
+    void nonDefaultHttpsPortNeedsTicket() throws Exception {
+        office.throwOnCall = true;
+        expect(completed(post(EgressPaths.FORWARD)
+                        .header(EgressHeaders.URL, "https://api.deepseek.com:80/chat/completions")
+                        .content("no")),
+                status().isUnauthorized(),
+                content().json("{\"admitted\":false,\"reason\":\"missing-ticket\"}"));
+        String url = "https://api.deepseek.com:8443/chat/completions";
+        expect(completed(post(EgressPaths.FORWARD)
+                        .header(EgressHeaders.URL, url)
+                        .content("no")),
+                status().isUnauthorized(),
+                content().json("{\"admitted\":false,\"reason\":\"missing-ticket\"}"));
+        assertEquals(0, upstream.calls);
+        assertEquals(0, office.verifies);
+        office.throwOnCall = false;
+        expect(completed(post(EgressPaths.FORWARD)
+                        .header(EgressHeaders.URL, url)
+                        .header(EgressHeaders.TICKET, TICKET)
+                        .content("yes")),
+                status().isOk(),
+                content().string("llm-ok"));
+        assertEquals(1, upstream.calls);
+        assertEquals(1, office.verifies);
+        assertEquals(1, office.redeems);
+        assertEquals(url, office.last.target());
+    }
+
+    /**
+     * 额外免证主机同样只在 https 默认端口免证。其它端口走持证路径，明文 http 直接拒绝。
+     */
+    @Test
+    void extraAllowlistHostOnlyExemptOnDefaultHttpsPort() throws Exception {
+        EgressService service = new EgressService(LlmAllowlist.parse("hooks.example.com"), office, upstream,
+                TestNameResolver.defaults());
+        office.throwOnCall = true;
+        byte[] payload = "ping".getBytes(StandardCharsets.UTF_8);
+        try (EgressExchange outcome = service.forward(new ForwardRequest("POST", "https://hooks.example.com:443/hook",
+                Map.of(), TICKET, "", "", "", "", ""), new ByteArrayInputStream(payload), payload.length)) {
+            assertTrue(outcome.forwarded());
+        }
+        assertEquals(0, office.verifies);
+        assertEquals(0, office.redeems);
+        try (EgressExchange outcome = service.forward(new ForwardRequest("POST", "https://hooks.example.com:8443/hook",
+                Map.of(), "", "", "", "", "", ""), new ByteArrayInputStream(payload), payload.length)) {
+            assertFalse(outcome.forwarded());
+            assertEquals(401, outcome.status());
+            String text = new String(outcome.body().readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(text.contains("\"reason\":\"missing-ticket\""));
+            assertFalse(text.contains("forbidden-target"));
+        }
+        assertEquals(0, office.verifies);
+        office.throwOnCall = false;
+        try (EgressExchange outcome = service.forward(new ForwardRequest("POST", "https://hooks.example.com:8443/hook",
+                Map.of(), TICKET, "", "", "", "", ""), new ByteArrayInputStream(payload), payload.length)) {
+            assertTrue(outcome.forwarded());
+        }
+        assertEquals(1, office.verifies);
+        assertEquals(1, office.redeems);
+        int calls = upstream.calls;
+        try (EgressExchange outcome = service.forward(new ForwardRequest("POST", "http://hooks.example.com/hook",
+                Map.of(), TICKET, "", "", "", "", ""), new ByteArrayInputStream(payload), payload.length)) {
+            assertFalse(outcome.forwarded());
+            assertEquals(403, outcome.status());
+            String text = new String(outcome.body().readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(text.contains("\"reason\":\"forbidden-target\""));
+        }
+        assertEquals(calls, upstream.calls);
+        assertEquals(1, office.verifies);
+        assertEquals(1, office.redeems);
+    }
+
+    /**
      * 把出站服务的日志接到内存列表，用来确认没有写下证明文。
      *
      * @return 已经挂上的列表

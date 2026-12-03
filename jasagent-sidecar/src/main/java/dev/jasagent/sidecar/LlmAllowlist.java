@@ -9,16 +9,19 @@ import java.util.Set;
 /**
  * 不需要通行证就可以转发的主机。内置 {@code api.deepseek.com} 和 {@code api.x.ai}，
  * 再加上环境变量 {@code JASAGENT_LLM_ALLOWLIST} 里的额外主机。
- * 命中的是完整主机名，端口不影响判断；子域、后缀和带用户信息的地址都不算命中。
+ * 名单本身只比完整主机名。免证还要求 https 且是默认端口 {@link Destination#HTTPS_PORT}，
+ * 由 {@link #permits(Destination)} 一起判断，不能只比主机、不管端口。
+ * 子域、后缀和带用户信息的地址都不算命中。
  */
 public final class LlmAllowlist {
     private static final Logger log = LoggerFactory.getLogger(LlmAllowlist.class);
     /**
-     * DeepSeek 的 API 主机。{@code https://api.deepseek.com} 及其路径免证放行。
+     * DeepSeek 的 API 主机。{@code https://api.deepseek.com} 在默认端口 {@link Destination#HTTPS_PORT} 上免证放行。
      */
     public static final String DEEPSEEK_HOST = "api.deepseek.com";
     /**
-     * xAI 的 API 主机。{@code https://api.x.ai} 及其路径免证放行。{@code x.ai} 本身不在名单里。
+     * xAI 的 API 主机。{@code https://api.x.ai} 在默认端口 {@link Destination#HTTPS_PORT} 上免证放行。
+     * {@code x.ai} 本身不在名单里。
      */
     public static final String XAI_HOST = "api.x.ai";
     /**
@@ -69,7 +72,8 @@ public final class LlmAllowlist {
     }
 
     /**
-     * 判断这个主机是不是免证。大小写和末尾的点不影响结果，端口应在调用前去掉。
+     * 判断这个主机在不在名单里。大小写和末尾的点不影响结果。
+     * 这一步只比主机，不决定能不能免证。免证用 {@link #permits(Destination)}，还要看方案和端口。
      *
      * @param host 目的地址的主机，可以带大小写
      * @return 在内置名单或额外名单里时为真
@@ -77,5 +81,16 @@ public final class LlmAllowlist {
     public boolean permits(String host) {
         String canonical = HostNames.canonical(host);
         return canonical != null && hosts.contains(canonical);
+    }
+
+    /**
+     * 判断这次目的地能不能免证转发。主机要在名单里，并且是 https 的默认端口 {@link Destination#HTTPS_PORT}。
+     * 显式写出 {@code :443} 和省略端口相同。明文 http、其它端口，以及只比主机，都不算免证。
+     *
+     * @param destination 已经解析的目的地，可以是空
+     * @return 可以不带证拨号时为真
+     */
+    public boolean permits(Destination destination) {
+        return destination != null && destination.httpsOnDefaultPort() && permits(destination.host());
     }
 }

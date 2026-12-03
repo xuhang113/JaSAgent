@@ -1,0 +1,2 @@
+2026-12-04T07:28:01+0800	T-003	免证同时看 https 和默认端口 443	18	通过
+2026-12-04T07:28:03+0800	T-003	模块测试 SidecarEgressTest#explicitDefaultPortStaysExempt,SidecarEgressTest#extraAllowlistHostOnlyExemptOnDefaultHttpsPort,LlmAllowlistTest#destinationCanonicalizesHostAndDropsUserInfo,LlmAllowlistTest#builtinModelHostsAreAllowlisted	2496	退出码 0

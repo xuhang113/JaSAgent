@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-009"
+result_text='`HttpLinkFetcher` 抓明文 `http` 或跳转到 `http`，以及 MCP 连 `http` 服务，经 sidecar 都会收 `forbidden-target`（403）。这是认可的行为变化，不自动升级成 `https`。实现不改 `jasagent-plugin` / `jasagent-mcp` 的产品行为，也不得拿这两个模块现有的 http 测试来证明 029 没有破坏东西。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  for module in jasagent-plugin jasagent-mcp; do
+    if git -C "${REPO_ROOT}" diff --name-only "${ATDD_IMPL_BASE}" HEAD -- "${module}" | grep -q .; then
+      echo "改了不应改的产品模块：${module}" >&2
+      git -C "${REPO_ROOT}" diff --name-only "${ATDD_IMPL_BASE}" HEAD -- "${module}" >&2
+      exit 1
+    fi
+    if git -C "${REPO_ROOT}" ls-files --others --exclude-standard -- "${module}" | grep -q .; then
+      echo "新增了不应出现的 ${module} 文件。" >&2
+      exit 1
+    fi
+  done
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "jasagent-plugin 和 jasagent-mcp 产品代码未改" "通过" >> "${ATDD_LOG}"
+
+  # 不得把明文 http 自动改成 https
+  if grep -R -n -E 'replace(All)?\([^)]*http[^)]*https|setScheme\("https"\)|scheme\(\)[[:space:]]*=[[:space:]]*"https"|upgradeToHttps|toHttps\(' \
+    "${REPO_ROOT}/jasagent-sidecar/src/main" >/dev/null; then
+    echo "sidecar 把明文 http 自动升级成了 https。" >&2
+    exit 1
+  fi
+  # 本条不得调用 plugin/mcp 现有 http 测试充当回归
+  if grep -E 'jasagent-plugin|jasagent-mcp' "${ATDD_HERE}/T-009" "${ATDD_HERE}/029-sidecar-https-only-request-headers.sh" \
+    | grep -E 'atdd_mvn_test|-Dtest=' | grep -q .; then
+    echo "用 plugin 或 mcp 的现有测试来证明 029 没有破坏东西。" >&2
+    exit 1
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "未自动升级 http，也未调用 plugin/mcp 测试充当回归" "通过" >> "${ATDD_LOG}"
+
+  # 经 sidecar 的明文 http 仍是 forbidden-target，作为这条认可行为变化的证据
+  atdd_mvn_test jasagent-sidecar "SidecarEgressTest#plainHttpIsForbiddenBeforeTicketOrAllowlist"
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

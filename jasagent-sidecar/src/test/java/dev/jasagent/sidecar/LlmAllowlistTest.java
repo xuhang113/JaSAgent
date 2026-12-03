@@ -46,6 +46,7 @@ class LlmAllowlistTest {
 
     /**
      * 规范地址去掉默认端口和片段，保留查询，并拒绝用户信息。目标比对用的就是这个字符串。
+     * 免证只认 https 默认端口：显式 443 算，明文 http 和 8443 不算。
      */
     @Test
     void destinationCanonicalizesHostAndDropsUserInfo() {
@@ -59,5 +60,34 @@ class LlmAllowlistTest {
         assertNull(Destination.parse("https://api.deepseek.com@evil.example/chat"));
         assertNull(Destination.parse("file:///tmp/secret"));
         assertNull(Destination.parse("https://example.com/a b"));
+        Destination explicit = Destination.parse("https://api.deepseek.com:443/chat");
+        assertEquals(Destination.HTTPS_PORT, explicit.port());
+        assertTrue(explicit.httpsOnDefaultPort());
+        assertTrue(allowlist().permits(explicit));
+        Destination omitted = Destination.parse("https://API.X.AI/v1");
+        assertTrue(omitted.httpsOnDefaultPort());
+        assertTrue(allowlist().permits(omitted));
+        Destination otherPort = Destination.parse("https://api.deepseek.com:8443/chat");
+        assertEquals(8443, otherPort.port());
+        assertFalse(otherPort.httpsOnDefaultPort());
+        assertFalse(allowlist().permits(otherPort));
+        Destination plain = Destination.parse("http://api.deepseek.com/chat");
+        assertEquals("http", plain.scheme());
+        assertFalse(plain.httpsOnDefaultPort());
+        assertFalse(allowlist().permits(plain));
+        LlmAllowlist extra = LlmAllowlist.parse("hooks.example.com");
+        assertTrue(extra.permits(Destination.parse("https://hooks.example.com:443/hook")));
+        assertTrue(extra.permits(Destination.parse("https://hooks.example.com/hook")));
+        assertFalse(extra.permits(Destination.parse("https://hooks.example.com:8443/hook")));
+        assertFalse(extra.permits(Destination.parse("http://hooks.example.com/hook")));
+    }
+
+    /**
+     * 本用例用的空额外名单。
+     *
+     * @return 只含两家内置主机的名单
+     */
+    private static LlmAllowlist allowlist() {
+        return LlmAllowlist.parse("");
     }
 }

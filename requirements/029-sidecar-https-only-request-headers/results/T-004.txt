@@ -1,0 +1,1 @@
+T-004	通过	不带证访问 `https://api.deepseek.com:8443`（以及其它免证名单主机上的非默认端口 `https`）走持证路径，照旧收 `missing-ticket` 401，不拨号。带证且和证一致才放行。这一条不得收成 `forbidden-target`。	2613	logs/T-004.log

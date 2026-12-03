@@ -3,6 +3,7 @@ package dev.jasagent.sidecar;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsServer;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
@@ -11,7 +12,9 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -33,8 +36,9 @@ class TicketWireTest {
     private static final Set<Integer> RESERVED = Set.of(18721, 18731, 18732, 18741, 18751);
 
     /**
-     * 有效证转发到本地上游；同一张证第二次 agentpass 报告已用，上游不再收到请求。
+     * 有效证转发到 https 替身；同一张证第二次 agentpass 报告已用，上游不再收到请求。
      * 校验是 {@code POST /v1/tickets/verify}，核销是 {@code POST /v1/tickets/redeem}。
+     * 免证名单是空的。替身实际收到的头里没有 Cookie、Forwarded、X-Real-IP 和 X-Forwarded-*，Authorization 仍在。
      */
     @Test
     void validTicketForwardsAndSecondUseIsRejected() throws Exception {
@@ -42,10 +46,21 @@ class TicketWireTest {
         AtomicReference<byte[]> seen = new AtomicReference<>();
         AtomicReference<String> authorization = new AtomicReference<>();
         AtomicReference<String> ticketHeader = new AtomicReference<>();
-        HttpServer upstream = server(StandInAddresses.HOST);
+        AtomicReference<Map<String, List<String>>> seenHeaders = new AtomicReference<>();
+        try (TestTls tls = TestTls.standInIp()) {
+        HttpsServer upstream = tls.listen(StandInAddresses.HOST, 0);
+        ExecutorService pool = Executors.newCachedThreadPool(runnable -> {
+            Thread thread = new Thread(runnable, "sidecar-test-https");
+            thread.setDaemon(true);
+            return thread;
+        });
+        upstream.setExecutor(pool);
         upstream.createContext("/hook", exchange -> {
             seen.set(exchange.getRequestBody().readAllBytes());
             hits.incrementAndGet();
+            Map<String, List<String>> received = new LinkedHashMap<>();
+            exchange.getRequestHeaders().forEach((key, value) -> received.put(key, List.copyOf(value)));
+            seenHeaders.set(received);
             authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
             ticketHeader.set(exchange.getRequestHeaders().getFirst(EgressHeaders.TICKET));
             byte[] body = "seen".getBytes(StandardCharsets.UTF_8);
@@ -83,15 +98,27 @@ class TicketWireTest {
             pass.start();
             assertEphemeral(upstream.getAddress().getPort());
             assertEphemeral(pass.getAddress().getPort());
-            String url = "http://" + StandInAddresses.HOST + ":" + upstream.getAddress().getPort() + "/hook";
+            String url = "https://" + StandInAddresses.HOST + ":" + upstream.getAddress().getPort() + "/hook";
+            Map<String, List<String>> headers = new LinkedHashMap<>();
+            headers.put("Authorization", List.of("Bearer test-token"));
+            headers.put("CoOkIe", List.of("a=b"));
+            headers.put("Cookie2", List.of("c=d"));
+            headers.put("Forwarded", List.of("for=203.0.113.9"));
+            headers.put("X-Real-IP", List.of("203.0.113.9"));
+            headers.put("X-Forwarded-For", List.of("203.0.113.9"));
+            headers.put("X-Forwarded-Host", List.of("evil.example"));
+            headers.put("X-Forwarded-Proto", List.of("http"));
+            headers.put("X-Forwarded-Port", List.of("8443"));
+            headers.put("X-Forwarded-Prefix", List.of("/hidden"));
+            headers.put("X-Note", List.of("kept"));
+            headers.put("Set-Cookie", List.of("from-caller=1"));
+            headers.put(EgressHeaders.TICKET, List.of("ticket-once"));
+            headers.put("Content-Type", List.of("application/json"));
             try (HttpTicketOffice office = new HttpTicketOffice("http://127.0.0.1:" + pass.getAddress().getPort(), 2000);
-                 JdkUpstreamClient client = new JdkUpstreamClient(2000)) {
+                 JdkUpstreamClient client = new JdkUpstreamClient(3000, tls.clientSsl())) {
                 EgressService service = new EgressService(LlmAllowlist.parse(""), office, client, SystemNameResolver.INSTANCE);
                 byte[] payload = "{\"a\":1}".getBytes(StandardCharsets.UTF_8);
-                ForwardRequest request = new ForwardRequest("POST", url, Map.of(
-                        "Authorization", List.of("Bearer test-token"),
-                        EgressHeaders.TICKET, List.of("ticket-once"),
-                        "Content-Type", List.of("application/json")),
+                ForwardRequest request = new ForwardRequest("POST", url, headers,
                         "ticket-once", "", "", "", "", "");
                 try (EgressExchange first = service.forward(request, new ByteArrayInputStream(payload), payload.length)) {
                     assertTrue(first.forwarded());
@@ -104,6 +131,13 @@ class TicketWireTest {
                 assertEquals("POST " + EgressPaths.REDEEM, redeemLine.get());
                 assertEquals("Bearer test-token", authorization.get());
                 assertNull(ticketHeader.get());
+                assertEquals("kept", firstHeader(seenHeaders.get(), "X-Note"));
+                assertEquals("from-caller=1", firstHeader(seenHeaders.get(), "Set-Cookie"));
+                assertFalse(hasHeader(seenHeaders.get(), "cookie"));
+                assertFalse(hasHeader(seenHeaders.get(), "cookie2"));
+                assertFalse(hasHeader(seenHeaders.get(), "forwarded"));
+                assertFalse(hasHeader(seenHeaders.get(), "x-real-ip"));
+                assertFalse(hasForwardedPrefix(seenHeaders.get()));
                 assertEquals("{\"a\":1}", new String(seen.get(), StandardCharsets.UTF_8));
                 try (EgressExchange second = service.forward(request, new ByteArrayInputStream(payload), payload.length)) {
                     assertFalse(second.forwarded());
@@ -116,6 +150,56 @@ class TicketWireTest {
             stop(upstream);
             stop(pass);
         }
+        }
+    }
+
+    /**
+     * 按名字找上游实际收到的头，忽略大小写。
+     *
+     * @param headers 替身记下的头，可以是空
+     * @param name 要找的名字
+     * @return 第一个值；没有时为空
+     */
+    private static String firstHeader(Map<String, List<String>> headers, String name) {
+        if (headers == null) {
+            return null;
+        }
+        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(name)
+                    && entry.getValue() != null && !entry.getValue().isEmpty()) {
+                return entry.getValue().get(0);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 判断替身有没有收到这个头，忽略大小写。
+     *
+     * @param headers 替身记下的头
+     * @param name 要找的名字
+     * @return 找到时为真
+     */
+    private static boolean hasHeader(Map<String, List<String>> headers, String name) {
+        return firstHeader(headers, name) != null;
+    }
+
+    /**
+     * 判断替身有没有收到 {@code X-Forwarded-} 前缀的头。
+     *
+     * @param headers 替身记下的头
+     * @return 有这类头时为真
+     */
+    private static boolean hasForwardedPrefix(Map<String, List<String>> headers) {
+        if (headers == null) {
+            return false;
+        }
+        for (String key : headers.keySet()) {
+            if (key != null && key.toLowerCase(Locale.ROOT).startsWith("x-forwarded-")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

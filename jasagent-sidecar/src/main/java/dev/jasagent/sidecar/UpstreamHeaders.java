@@ -7,8 +7,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 决定哪些头可以越过 sidecar。请求侧把通行证、身份头和逐跳头留在 sidecar，授权头可以跟去，因为大模型调用需要它。
- * 响应侧按同一份逐跳名单抄回调用方，并额外丢掉 {@code Set-Cookie} 和 {@code x-jasagent-*}。
+ * 决定哪些头可以越过 sidecar。请求侧把通行证、身份头、逐跳头，以及会带上会话或客户端地址的头留在 sidecar。
+ * 授权头可以跟去，因为大模型调用需要它。响应侧仍按逐跳名单抄回调用方，并额外丢掉 {@code Set-Cookie} 和
+ * {@code x-jasagent-*}；请求侧新丢掉的 {@code Cookie}、{@code Forwarded}、{@code X-Forwarded-*} 不从响应里删。
  * 值里有回车或换行的头不跟过去，也不抄回来。跟过去或抄回来的头仍然不能写进日志。
  */
 final class UpstreamHeaders {
@@ -30,7 +31,23 @@ final class UpstreamHeaders {
             "expect");
 
     /**
-     * 响应里要额外丢掉的名字。请求侧不使用这一条，调用方自己的 Cookie 仍可跟去上游。
+     * 请求侧按完整名字丢掉的头，比较时不分大小写。这些头会带上浏览器会话或客户端地址。
+     * {@code Authorization} 不在里面。响应侧不使用这份名单。
+     */
+    private static final Set<String> CLIENT_HINTS = Set.of(
+            "cookie",
+            "cookie2",
+            "forwarded",
+            "x-real-ip");
+
+    /**
+     * 请求侧按前缀整类丢掉的头。{@code X-Forwarded-For}、{@code X-Forwarded-Host}、
+     * {@code X-Forwarded-Proto} 和 {@code X-Forwarded-Port} 都算在内。比较前已转成小写。
+     */
+    private static final String FORWARDED_PREFIX = "x-forwarded-";
+
+    /**
+     * 响应里要额外丢掉的名字。请求侧的 {@code Cookie} 由 {@link #CLIENT_HINTS} 丢掉，不靠这一条。
      */
     private static final String SET_COOKIE = "set-cookie";
 
@@ -42,6 +59,8 @@ final class UpstreamHeaders {
 
     /**
      * 复制可以送到上游的头。名字以 {@code x-jasagent-} 开头的控制头全部去掉，值里含换行的头也去掉。
+     * 另外丢掉 {@code Cookie}、{@code Cookie2}、{@code Forwarded}、{@code X-Real-IP}，以及整个 {@code X-Forwarded-*}。
+     * {@code Authorization} 保留。
      *
      * @param headers 调用方原来的头，可以是空
      * @return 新的头映射；没有可送的头时为空映射
@@ -91,13 +110,18 @@ final class UpstreamHeaders {
 
     /**
      * 判断一个头是不是不能送到上游。比较时忽略大小写。
+     * 逐跳头、jasagent 控制头、会话和客户端地址头，以及 {@code X-Forwarded-*} 整类都丢掉。
+     * {@code Authorization} 不在此列。
      *
      * @param name 头的名字
-     * @return 逐跳头或 jasagent 控制头时为真
+     * @return 不能跟去上游时为真
      */
     private static boolean drop(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
-        return HOP.contains(lower) || lower.startsWith("x-jasagent-");
+        return HOP.contains(lower)
+                || lower.startsWith("x-jasagent-")
+                || CLIENT_HINTS.contains(lower)
+                || lower.startsWith(FORWARDED_PREFIX);
     }
 
     /**

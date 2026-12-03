@@ -1,0 +1,2 @@
+2026-12-04T07:28:19+0800	T-008	探测脚本未改，example.com 与大模型主机仍在	21	通过
+2026-12-04T07:28:22+0800	T-008	模块测试 SidecarDestinationTest#modelAllowlistStillForwardsWithoutTicket,SidecarEgressTest#modelHostWithoutTicketIsForwarded,SidecarEgressTest#modelHostDoesNotRedeemPresentedTicket,LlmAllowlistTest#builtinModelHostsAreAllowlisted	2784	退出码 0

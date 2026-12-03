@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-006"
+result_text='第 1 到第 4 条的拦截只作用于 `/v1/forward` 要拨的上游。sidecar 访问 agentpass（集群里是 `http://jasagent-agentpass.jasagent.svc.cluster.local:18741`）照旧，不能被拦住。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  office="${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/HttpTicketOffice.java"
+  service="${REPO_ROOT}/jasagent-sidecar/src/main/java/dev/jasagent/sidecar/EgressService.java"
+  if grep -q 'UntrustedDestinations' "${office}"; then
+    echo "HttpTicketOffice 不应走 UntrustedDestinations。" >&2
+    exit 1
+  fi
+  if grep -q 'plainHttp(' "${office}"; then
+    echo "HttpTicketOffice 不应套用 /v1/forward 的明文 http 规则。" >&2
+    exit 1
+  fi
+  if ! grep -q 'jasagent-agentpass.jasagent.svc.cluster.local:18741' "${office}"; then
+    echo "HttpTicketOffice 没有写明集群 agentpass 地址仍须可拨。" >&2
+    exit 1
+  fi
+  if ! grep -q 'sidecar 自己访问 agentpass 不经过这里' "${service}"; then
+    echo "EgressService 没有写明只作用于 /v1/forward 上游。" >&2
+    exit 1
+  fi
+  yaml="${REPO_ROOT}/deploy/k8s/agent.yaml"
+  if ! grep -E '^[[:space:]]+value: http://jasagent-agentpass.jasagent.svc.cluster.local:18741$' "${yaml}"; then
+    echo "deploy/k8s/agent.yaml 里 sidecar 的 agentpass 地址不对。" >&2
+    exit 1
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "agentpass 集群 http 地址仍保留且不走上游拦截" "通过" >> "${ATDD_LOG}"
+
+  atdd_mvn_test jasagent-sidecar "SidecarDestinationTest#agentpassSelfCallStaysAllowed"
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

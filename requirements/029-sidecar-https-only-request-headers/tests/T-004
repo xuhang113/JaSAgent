@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/lib.sh"
+name="T-004"
+result_text='不带证访问 `https://api.deepseek.com:8443`（以及其它免证名单主机上的非默认端口 `https`）走持证路径，照旧收 `missing-ticket` 401，不拨号。带证且和证一致才放行。这一条不得收成 `forbidden-target`。'
+atdd_begin "$name" "$result_text"
+set +e
+(
+  set -euo pipefail
+
+  testf="${REPO_ROOT}/jasagent-sidecar/src/test/java/dev/jasagent/sidecar/SidecarEgressTest.java"
+  for needle in 'https://api.deepseek.com:8443' 'missing-ticket' 'isUnauthorized'; do
+    if ! grep -q "${needle}" "${testf}"; then
+      echo "SidecarEgressTest 没有覆盖 ${needle}。" >&2
+      exit 1
+    fi
+  done
+  if ! grep -A40 'void nonDefaultHttpsPortNeedsTicket' "${testf}" | grep -q 'missing-ticket'; then
+    echo "非默认端口用例没有断言 missing-ticket。" >&2
+    exit 1
+  fi
+  if grep -A80 'void nonDefaultHttpsPortNeedsTicket' "${testf}" | grep -q 'forbidden-target'; then
+    # the method itself should not expect forbidden-target for :8443
+    if grep -A80 'void nonDefaultHttpsPortNeedsTicket' "${testf}" | grep -q 'reason\":\"forbidden-target'; then
+      echo "非默认 https 端口被写成了 forbidden-target。" >&2
+      exit 1
+    fi
+  fi
+  atdd_checkpoint "${ATDD_NAME}" "${ATDD_START_MS}" "非默认端口走持证路径而不是 forbidden-target" "通过" >> "${ATDD_LOG}"
+
+  atdd_mvn_test jasagent-sidecar "SidecarEgressTest#nonDefaultHttpsPortNeedsTicket,SidecarEgressTest#extraAllowlistHostOnlyExemptOnDefaultHttpsPort"
+
+  exit 0
+) >> "$ATDD_LOG" 2>&1
+code=$?
+set -e
+atdd_finish "$code"
+exit "$code"

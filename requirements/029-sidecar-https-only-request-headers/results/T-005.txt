@@ -1,0 +1,1 @@
+T-005	通过	请求侧去掉 `Cookie`、`Cookie2`、`Forwarded`、`X-Real-IP` 时不分大小写；`X-Forwarded-*` 按前缀整类去掉，至少包括 `For`、`Host`、`Proto`、`Port`。`Authorization` 和 018、021 的其他请求头约定不变。验收须用 `https` 测试替身看到上游实际收到的请求头：上述头不在，`Authorization` 仍在。不得把回环或内网地址加入免证名单来测头，也不真拨被拦的地址。	3300	logs/T-005.log

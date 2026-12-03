@@ -1,6 +1,7 @@
 package dev.jasagent.sidecar;
 
 import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsServer;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -53,18 +54,22 @@ class SidecarDestinationTest {
 
     /**
      * 带点的 IPv4 映射字面量必须能解析成目的地，随后按嵌入地址拒绝，不能在解析主机时变成 {@code bad-target}。
+     * 用 https，这样拒绝来自目的地检查，而不是明文 http 这一条。
      */
     @Test
     void mappedLiteralsReachTheDestinationCheck() throws Exception {
-        Destination destination = Destination.parse("http://[::ffff:127.0.0.1]/");
+        Destination destination = Destination.parse("https://[::ffff:127.0.0.1]/");
         assertNotNull(destination);
         assertEquals("::ffff:127.0.0.1", destination.host());
-        assertEquals("http://[::ffff:127.0.0.1]/", destination.canonical());
+        assertEquals("https://[::ffff:127.0.0.1]/", destination.canonical());
         assertEquals("::ffff:127.0.0.1", HostNames.canonical("[::ffff:127.0.0.1]"));
-        try (EgressExchange exchange = forward(guarded(), "http://[::ffff:127.0.0.1]/")) {
+        try (EgressExchange exchange = forward(guarded(), "https://[::ffff:127.0.0.1]/")) {
             assertForbidden(exchange);
         }
-        try (EgressExchange exchange = forward(guarded(), "http://[::ffff:10.0.0.1]/")) {
+        try (EgressExchange exchange = forward(guarded(), "https://[::ffff:10.0.0.1]/")) {
+            assertForbidden(exchange);
+        }
+        try (EgressExchange exchange = forward(guarded(), "http://[::ffff:127.0.0.1]/")) {
             assertForbidden(exchange);
         }
     }
@@ -137,7 +142,7 @@ class SidecarDestinationTest {
                 return List.of(address);
             };
             EgressService service = new EgressService(LlmAllowlist.parse("mapped.example"), office, client, resolver);
-            try (EgressExchange exchange = forward(service, "http://mapped.example/a")) {
+            try (EgressExchange exchange = forward(service, "https://mapped.example/a")) {
                 assertForbidden(exchange);
             }
             assertEquals(0, client.calls);
@@ -146,41 +151,50 @@ class SidecarDestinationTest {
     }
 
     /**
-     * 文档地址、映射后的公网地址，以及各网段边界外的地址可以继续走通行证。
-     * 交给客户端的每一个地址都已经通过检查。
+     * 文档地址、映射后的公网地址，以及各网段边界外的地址在 https 上可以继续走通行证。
+     * 交给客户端的每一个地址都已经通过检查。同样的主机写成明文 http 时，在拨号和核销之前拒绝。
      */
     @Test
     void publicTargetsReachTheClientWithOnlyCheckedAddresses() throws Exception {
         RecordingClient client = new RecordingClient();
         CountingOffice office = new CountingOffice();
         EgressService service = new EgressService(LlmAllowlist.parse(""), office, client, TestNameResolver.defaults());
-        for (String url : List.of(
-                "http://203.0.113.10/a",
-                "http://[::ffff:203.0.113.10]/a",
-                "http://100.128.0.1/a",
-                "http://100.63.255.255/a",
-                "http://172.15.255.255/a",
-                "http://172.32.0.1/a",
-                "http://8.8.8.8/a",
-                "http://[2001:db8::1]/a",
-                "http://[fb00::1]/a",
-                "http://169.255.1.1/a",
-                "http://223.255.255.255/a")) {
-            try (EgressExchange exchange = forward(service, url)) {
-                assertTrue(exchange.forwarded(), url);
+        List<String> paths = List.of(
+                "203.0.113.10/a",
+                "[::ffff:203.0.113.10]/a",
+                "100.128.0.1/a",
+                "100.63.255.255/a",
+                "172.15.255.255/a",
+                "172.32.0.1/a",
+                "8.8.8.8/a",
+                "[2001:db8::1]/a",
+                "[fb00::1]/a",
+                "169.255.1.1/a",
+                "223.255.255.255/a");
+        for (String path : paths) {
+            try (EgressExchange exchange = forward(service, "http://" + path)) {
+                assertForbidden(exchange);
+            }
+        }
+        assertEquals(0, client.calls);
+        assertEquals(0, office.verifies);
+        assertEquals(0, office.redeems);
+        for (String path : paths) {
+            try (EgressExchange exchange = forward(service, "https://" + path)) {
+                assertTrue(exchange.forwarded(), path);
                 assertEquals(200, exchange.status());
             }
         }
-        assertEquals(11, client.calls);
-        assertEquals(11, office.verifies);
-        assertEquals(11, office.redeems);
-        assertEquals(11, client.seen.size());
+        assertEquals(paths.size(), client.calls);
+        assertEquals(paths.size(), office.verifies);
+        assertEquals(paths.size(), office.redeems);
+        assertEquals(paths.size(), client.seen.size());
         for (InetAddress address : client.seen) {
             assertFalse(UntrustedDestinations.untrusted(address));
         }
         try (EgressExchange exchange = forward(new EgressService(
                 LlmAllowlist.parse(""), new CountingOffice(), client, TestNameResolver.defaults()),
-                "GET", "http://[::ffff:203.0.113.10]/a", "")) {
+                "GET", "https://[::ffff:203.0.113.10]/a", "")) {
             assertFalse(exchange.forwarded());
             assertEquals(401, exchange.status());
             assertTrue(body(exchange).contains("\"reason\":\"missing-ticket\""));
@@ -195,10 +209,10 @@ class SidecarDestinationTest {
         RecordingClient client = new RecordingClient();
         EgressService service = new EgressService(LlmAllowlist.parse(""), new CountingOffice(), client, TestNameResolver.defaults());
         for (String url : List.of(
-                "http://nacos.example.com/a",
-                "http://jasagent-mysql.evil.com/a",
-                "http://cluster.local/a",
-                "http://foo.svc.evil.com/a")) {
+                "https://nacos.example.com/a",
+                "https://jasagent-mysql.evil.com/a",
+                "https://cluster.local/a",
+                "https://foo.svc.evil.com/a")) {
             try (EgressExchange exchange = forward(service, "GET", url, "")) {
                 assertEquals(401, exchange.status(), url);
                 assertTrue(body(exchange).contains("\"reason\":\"missing-ticket\""));
@@ -221,7 +235,7 @@ class SidecarDestinationTest {
             CountingOffice office = new CountingOffice();
             office.throwOnCall = true;
             EgressService service = new EgressService(LlmAllowlist.parse("missing.example"), office, client, resolver);
-            try (EgressExchange exchange = forward(service, "http://missing.example/a")) {
+            try (EgressExchange exchange = forward(service, "https://missing.example/a")) {
                 assertForbidden(exchange);
             }
             assertEquals(0, client.calls);
@@ -253,7 +267,7 @@ class SidecarDestinationTest {
             allowlisted.throwOnCall = true;
             try (JdkUpstreamClient client = new JdkUpstreamClient(1000)) {
                 EgressService service = new EgressService(LlmAllowlist.parse("pinned.example"), allowlisted, client, resolver);
-                try (EgressExchange exchange = forward(service, "http://pinned.example:" + port + "/mix")) {
+                try (EgressExchange exchange = forward(service, "https://pinned.example:" + port + "/mix")) {
                     assertForbidden(exchange);
                 }
                 assertEquals(0, allowlisted.verifies);
@@ -262,7 +276,7 @@ class SidecarDestinationTest {
             ticketed.throwOnCall = true;
             try (JdkUpstreamClient client = new JdkUpstreamClient(1000)) {
                 EgressService service = new EgressService(LlmAllowlist.parse(""), ticketed, client, resolver);
-                try (EgressExchange exchange = forward(service, "http://pinned.example:" + port + "/mix")) {
+                try (EgressExchange exchange = forward(service, "https://pinned.example:" + port + "/mix")) {
                     assertForbidden(exchange);
                 }
                 assertEquals(0, ticketed.verifies);
@@ -278,52 +292,70 @@ class SidecarDestinationTest {
 
     /**
      * 通过检查之后只连接这一次返回的地址。再次解析即使会得到回环，也不会被拿去拨号。
+     * 免证名单上的主机如果不是 https 默认端口，要带证才转发，并且仍然只打已检查的地址。
      */
     @Test
     void allowedResolutionIsPinnedAndNotResolvedAgain() throws Exception {
-        StandInAddresses.ensure();
-        int port = ephemeralPort();
-        AtomicInteger allowedHits = new AtomicInteger();
-        AtomicInteger forbiddenHits = new AtomicInteger();
-        AtomicReference<String> hostHeader = new AtomicReference<>();
-        HttpServer allowed = server(StandInAddresses.HOST, port, allowedHits, hostHeader);
-        HttpServer forbidden = server("127.0.0.1", port, forbiddenHits, null);
-        AtomicInteger resolves = new AtomicInteger();
-        NameResolver resolver = host -> {
-            int count = resolves.incrementAndGet();
-            if (!"pinned.example".equals(host)) {
-                throw new UnknownHostException("no address");
-            }
-            if (count == 1) {
-                return List.of(InetAddress.getByName(StandInAddresses.HOST));
-            }
-            return List.of(InetAddress.getByName("127.0.0.1"));
-        };
-        CountingOffice office = new CountingOffice();
-        office.throwOnCall = true;
-        try {
-            allowed.start();
-            forbidden.start();
-            try (JdkUpstreamClient client = new JdkUpstreamClient(2000)) {
-                EgressService service = new EgressService(LlmAllowlist.parse("pinned.example"), office, client, resolver);
-                try (EgressExchange exchange = forward(service, "http://pinned.example:" + port + "/ok")) {
-                    assertTrue(exchange.forwarded());
-                    assertEquals("from-allowed", body(exchange));
+        try (TestTls tls = TestTls.dns("pinned.example")) {
+            int port = ephemeralPort();
+            AtomicInteger allowedHits = new AtomicInteger();
+            AtomicInteger forbiddenHits = new AtomicInteger();
+            AtomicReference<String> hostHeader = new AtomicReference<>();
+            HttpsServer allowed = tls.listen(StandInAddresses.HOST, port);
+            ExecutorService pool = Executors.newCachedThreadPool(runnable -> {
+                Thread thread = new Thread(runnable, "sidecar-dest-pin");
+                thread.setDaemon(true);
+                return thread;
+            });
+            allowed.setExecutor(pool);
+            allowed.createContext("/ok", exchange -> {
+                allowedHits.incrementAndGet();
+                hostHeader.set(exchange.getRequestHeaders().getFirst("Host"));
+                byte[] payload = "from-allowed".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, payload.length);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(payload);
                 }
+            });
+            AtomicInteger resolves = new AtomicInteger();
+            NameResolver resolver = host -> {
+                int count = resolves.incrementAndGet();
+                if (!"pinned.example".equals(host)) {
+                    throw new UnknownHostException("no address");
+                }
+                if (count == 1) {
+                    return List.of(InetAddress.getByName(StandInAddresses.HOST));
+                }
+                return List.of(InetAddress.getByName("127.0.0.1"));
+            };
+            CountingOffice office = new CountingOffice();
+            try (ServerSocket loop = new ServerSocket()) {
+                loop.bind(new InetSocketAddress("127.0.0.1", port));
+                Thread blocked = acceptPlain(loop, forbiddenHits);
+                allowed.start();
+                try (JdkUpstreamClient client = new JdkUpstreamClient(3000, tls.clientSsl())) {
+                    EgressService service = new EgressService(LlmAllowlist.parse("pinned.example"), office, client, resolver);
+                    try (EgressExchange exchange = forward(service, "https://pinned.example:" + port + "/ok")) {
+                        assertTrue(exchange.forwarded());
+                        assertEquals("from-allowed", body(exchange));
+                    }
+                }
+                assertEquals(1, resolves.get());
+                assertEquals(1, allowedHits.get());
+                assertEquals(0, forbiddenHits.get());
+                assertEquals(1, office.verifies);
+                assertEquals(1, office.redeems);
+                assertEquals("pinned.example:" + port, hostHeader.get());
+                blocked.interrupt();
+            } finally {
+                stop(allowed);
             }
-            assertEquals(1, resolves.get());
-            assertEquals(1, allowedHits.get());
-            assertEquals(0, forbiddenHits.get());
-            assertEquals(0, office.verifies);
-            assertEquals("pinned.example:" + port, hostHeader.get());
-        } finally {
-            stop(allowed);
-            stop(forbidden);
         }
     }
 
     /**
-     * sidecar 自己访问 agentpass 不受目的地规则影响。同一套规则下，经 {@code /v1/forward} 去回环或集群名仍拒绝。
+     * sidecar 自己访问 agentpass 仍走明文 http，不受 {@code /v1/forward} 的方案限制。
+     * 经 {@code /v1/forward} 去回环、集群名或明文 http 的文档地址仍拒绝，并且不问 agentpass。
      */
     @Test
     void agentpassSelfCallStaysAllowed() throws Exception {
@@ -343,51 +375,88 @@ class SidecarDestinationTest {
             exchange.getRequestBody().readAllBytes();
             writeJson(exchange, 200, redeemJson(true));
         });
-        HttpServer upstream = server(StandInAddresses.HOST, 0, hits, null);
-        try {
-            pass.start();
-            upstream.start();
-            String target = "http://" + StandInAddresses.HOST + ":" + upstream.getAddress().getPort() + "/hook";
-            try (HttpTicketOffice office = new HttpTicketOffice("http://127.0.0.1:" + pass.getAddress().getPort(), 2000);
-                 JdkUpstreamClient client = new JdkUpstreamClient(2000)) {
-                EgressService service = new EgressService(LlmAllowlist.parse(""), office, client, SystemNameResolver.INSTANCE);
-                try (EgressExchange blocked = forward(service, "http://127.0.0.1:" + upstream.getAddress().getPort() + "/hook")) {
-                    assertForbidden(blocked);
+        try (TestTls tls = TestTls.standInIp()) {
+            HttpsServer upstream = tls.listen(StandInAddresses.HOST, 0);
+            ExecutorService pool = Executors.newCachedThreadPool(runnable -> {
+                Thread thread = new Thread(runnable, "sidecar-dest-pass");
+                thread.setDaemon(true);
+                return thread;
+            });
+            upstream.setExecutor(pool);
+            upstream.createContext("/hook", exchange -> {
+                hits.incrementAndGet();
+                exchange.getRequestBody().readAllBytes();
+                byte[] payload = "from-allowed".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, payload.length);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(payload);
                 }
-                try (EgressExchange blocked = forward(service,
-                        "http://jasagent-agentpass.jasagent.svc.cluster.local:18741/health")) {
-                    assertForbidden(blocked);
+            });
+            try {
+                pass.start();
+                upstream.start();
+                int port = upstream.getAddress().getPort();
+                String plain = "http://" + StandInAddresses.HOST + ":" + port + "/hook";
+                String target = "https://" + StandInAddresses.HOST + ":" + port + "/hook";
+                try (HttpTicketOffice office = new HttpTicketOffice("http://127.0.0.1:" + pass.getAddress().getPort(), 2000);
+                     JdkUpstreamClient client = new JdkUpstreamClient(3000, tls.clientSsl())) {
+                    EgressService service = new EgressService(LlmAllowlist.parse(""), office, client, SystemNameResolver.INSTANCE);
+                    try (EgressExchange blocked = forward(service, "http://127.0.0.1:" + port + "/hook")) {
+                        assertForbidden(blocked);
+                    }
+                    try (EgressExchange blocked = forward(service,
+                            "http://jasagent-agentpass.jasagent.svc.cluster.local:18741/health")) {
+                        assertForbidden(blocked);
+                    }
+                    try (EgressExchange blocked = forward(service, plain)) {
+                        assertForbidden(blocked);
+                    }
+                    assertEquals(0, verifies.get());
+                    assertEquals(0, hits.get());
+                    try (EgressExchange allowed = forward(service, target)) {
+                        assertTrue(allowed.forwarded());
+                        assertEquals("from-allowed", body(allowed));
+                    }
+                    assertEquals(1, verifies.get());
+                    assertEquals(1, redeems.get());
+                    assertEquals(1, hits.get());
                 }
-                assertEquals(0, verifies.get());
-                assertEquals(0, hits.get());
-                try (EgressExchange allowed = forward(service, target)) {
-                    assertTrue(allowed.forwarded());
-                    assertEquals("from-allowed", body(allowed));
-                }
-                assertEquals(1, verifies.get());
-                assertEquals(1, redeems.get());
-                assertEquals(1, hits.get());
+            } finally {
+                stop(pass);
+                stop(upstream);
             }
-        } finally {
-            stop(pass);
-            stop(upstream);
         }
     }
 
     /**
-     * 请求侧仍转发 Cookie 和 Authorization，也不丢掉请求里的 Set-Cookie。
-     * 响应侧丢掉逐跳头、Set-Cookie、jasagent 控制头，以及含回车或换行的值。
+     * 请求侧丢掉 Cookie、Cookie2、Forwarded、X-Real-IP 和整个 X-Forwarded-*，比较时不分大小写。
+     * Authorization 和请求里的 Set-Cookie 仍可跟去。响应侧丢掉逐跳头、Set-Cookie、jasagent 控制头，
+     * 以及含回车或换行的值；响应里的 Cookie 和 X-Forwarded-For 仍抄回。
      */
     @Test
     void responseHeadersAreFilteredAndRequestHeadersStay() {
         Map<String, List<String>> request = new LinkedHashMap<>();
-        request.put("Cookie", List.of("a=b"));
+        request.put("CoOkIe", List.of("a=b"));
+        request.put("Cookie2", List.of("c=d"));
+        request.put("Forwarded", List.of("for=203.0.113.9"));
+        request.put("X-Real-IP", List.of("203.0.113.9"));
+        request.put("X-Forwarded-For", List.of("203.0.113.9"));
+        request.put("X-Forwarded-Host", List.of("evil.example"));
+        request.put("X-Forwarded-Proto", List.of("http"));
+        request.put("X-Forwarded-Port", List.of("8443"));
+        request.put("X-Forwarded-Prefix", List.of("/hidden"));
         request.put("Authorization", List.of("Bearer sample"));
         request.put("Set-Cookie", List.of("from-caller=1"));
+        request.put("X-Note", List.of("kept"));
         Map<String, List<String>> outbound = UpstreamHeaders.outbound(request);
-        assertEquals("a=b", outbound.get("Cookie").get(0));
+        assertFalse(namesContain(outbound, "cookie"));
+        assertFalse(namesContain(outbound, "cookie2"));
+        assertFalse(namesContain(outbound, "forwarded"));
+        assertFalse(namesContain(outbound, "x-real-ip"));
+        assertFalse(hasForwardedPrefix(outbound));
         assertEquals("Bearer sample", outbound.get("Authorization").get(0));
         assertEquals("from-caller=1", outbound.get("Set-Cookie").get(0));
+        assertEquals("kept", outbound.get("X-Note").get(0));
 
         Map<String, List<String>> raw = sampleHeaders();
         Map<String, List<String>> inbound = UpstreamHeaders.inbound(raw);
@@ -397,6 +466,8 @@ class SidecarDestinationTest {
         assertEquals("\"abc\"", inbound.get("ETag").get(0));
         assertEquals(List.of("</a>; rel=\"next\"", "</b>; rel=\"prev\""), inbound.get("Link"));
         assertEquals("kept", inbound.get("X-Note").get(0));
+        assertEquals("response-cookie=1", inbound.get("Cookie").get(0));
+        assertEquals("203.0.113.8", inbound.get("X-Forwarded-For").get(0));
         assertEquals(List.of("ok"), inbound.get("X-Mix"));
         assertNull(inbound.get("Set-Cookie"));
         assertNull(inbound.get("X-Jasagent-Ticket"));
@@ -436,6 +507,8 @@ class SidecarDestinationTest {
         assertTrue(result.getResponse().getHeaders("Link").contains("</a>; rel=\"next\""));
         assertTrue(result.getResponse().getHeaders("Link").contains("</b>; rel=\"prev\""));
         assertEquals("kept", result.getResponse().getHeader("X-Note"));
+        assertEquals("response-cookie=1", result.getResponse().getHeader("Cookie"));
+        assertEquals("203.0.113.8", result.getResponse().getHeader("X-Forwarded-For"));
         assertNull(result.getResponse().getHeader("Set-Cookie"));
         assertNull(result.getResponse().getHeader("X-Jasagent-Ticket"));
         assertNull(result.getResponse().getHeader("X-Bad"));
@@ -564,17 +637,26 @@ class SidecarDestinationTest {
                         return List.of(InetAddress.getByName(StandInAddresses.HOST));
                     };
                     CountingOffice office = new CountingOffice();
-                    office.throwOnCall = true;
                     try (JdkUpstreamClient client = new JdkUpstreamClient(3000, clientSsl)) {
                         EgressService service = new EgressService(LlmAllowlist.parse("pinned.example"), office, client, resolver);
-                        try (EgressExchange exchange = forward(service, "https://pinned.example:" + port + "/tls")) {
+                        String url = "https://pinned.example:" + port + "/tls";
+                        try (EgressExchange exchange = forward(service, "GET", url, "")) {
+                            assertFalse(exchange.forwarded());
+                            assertEquals(401, exchange.status());
+                            assertTrue(body(exchange).contains("\"reason\":\"missing-ticket\""));
+                            assertFalse(body(exchange).contains("forbidden-target"));
+                        }
+                        assertEquals(0, allowedHits.get());
+                        assertEquals(0, office.verifies);
+                        try (EgressExchange exchange = forward(service, url)) {
                             assertTrue(exchange.forwarded());
                             assertEquals("ok", body(exchange));
                         }
                     }
                     assertEquals(1, allowedHits.get());
                     assertEquals(0, forbiddenHits.get());
-                    assertEquals(0, office.verifies);
+                    assertEquals(1, office.verifies);
+                    assertEquals(1, office.redeems);
                     blocked.interrupt();
                     allowed.join(1000);
                 }
@@ -641,6 +723,8 @@ class SidecarDestinationTest {
         headers.put("ETag", List.of("\"abc\""));
         headers.put("Link", List.of("</a>; rel=\"next\"", "</b>; rel=\"prev\""));
         headers.put("X-Note", List.of("kept"));
+        headers.put("Cookie", List.of("response-cookie=1"));
+        headers.put("X-Forwarded-For", List.of("203.0.113.8"));
         headers.put("X-Mix", List.of("ok", "bad\nvalue"));
         headers.put("Set-Cookie", List.of("set-cookie-sentinel=1"));
         headers.put("X-Jasagent-Ticket", List.of("should-drop"));
@@ -696,6 +780,37 @@ class SidecarDestinationTest {
         String text = body(exchange);
         assertTrue(text.contains("\"reason\":\"forbidden-target\""), text);
         assertFalse(text.contains("bad-target"));
+    }
+
+    /**
+     * 判断头映射里有没有这个名字，忽略大小写。
+     *
+     * @param headers 头映射
+     * @param name 要找的名字
+     * @return 找到时为真
+     */
+    private static boolean namesContain(Map<String, List<String>> headers, String name) {
+        for (String key : headers.keySet()) {
+            if (key != null && key.equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 判断有没有 {@code X-Forwarded-} 前缀的头，忽略大小写。
+     *
+     * @param headers 头映射
+     * @return 有这类头时为真
+     */
+    private static boolean hasForwardedPrefix(Map<String, List<String>> headers) {
+        for (String key : headers.keySet()) {
+            if (key != null && key.toLowerCase(java.util.Locale.ROOT).startsWith("x-forwarded-")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
